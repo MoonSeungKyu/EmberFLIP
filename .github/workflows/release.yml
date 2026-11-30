@@ -79,10 +79,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
       - name: 도구 준비
         run: |
           pip install --quiet pillow
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-34" > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" "platforms;android-34" > /dev/null
       - name: 서명 키
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -102,7 +104,7 @@ jobs:
           echo "KS_FILE=$KS" >> "$GITHUB_ENV"
       - name: APK 빌드
         run: |
-          BT="$ANDROID_HOME/build-tools/34.0.0" AJ="$ANDROID_HOME/platforms/android-34/android.jar" \
+          BT="$ANDROID_HOME/build-tools/35.0.0" AJ="$ANDROID_HOME/platforms/android-34/android.jar" \
           VERSION_NAME=${{ needs.version.outputs.ver }} WORK="$RUNNER_TEMP/work" \
             bash android/build.sh "$ANDROID_PKG" "$APP" index.html desktop/build/icon.png "$ANDROID_BG" "$APP-android.apk"
           rm -f "$KS_FILE"

@@ -39,7 +39,8 @@ $BT/aapt2 compile --dir $W/res -o $W/res.zip
 $BT/aapt2 link -I $AJ --manifest $W/AndroidManifest.xml -A $W/assets -o $W/out/base.apk $W/res.zip --java $W/src --auto-add-overlay --min-sdk-version 24 --target-sdk-version 34 -0 html
 javac -nowarn -source 8 -target 8 -bootclasspath $AJ -classpath $AJ -d $W/obj $(find $W/src -name '*.java') -Xlint:none 2>&1 | grep -v 'Picked up' || true; test -f $W/obj/${PKG//.//}/MainActivity.class
 if [ -x $BT/d8 ]; then   # build-tools 31+ (GitHub Actions)
-  $BT/d8 --min-api 24 --lib $AJ --output $W/out $(find $W/obj -name '*.class')
+  (cd $W/obj && jar cf ../classes.jar .)
+  $BT/d8 --min-api 24 --lib $AJ --output $W/out $W/classes.jar
 else                      # build-tools 29 (우분투 apt)
   $BT/dx --dex --min-sdk-version=24 --output=$W/out/classes.dex $W/obj
 fi
