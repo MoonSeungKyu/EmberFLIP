@@ -1,0 +1,135 @@
+# 버전 태그(v1.4.0 등)를 push하면 윈도우·맥(Apple 칩)·안드로이드 앱을 빌드해 GitHub Releases에 올린다.
+# PR에서 desktop/·android/·이 파일이 바뀌면 빌드만 해 본다 (릴리스는 만들지 않음, 결과는 Actions 탭 Artifacts).
+# 필요한 Secrets: ANDROID_KEYSTORE_BASE64 (release.jks를 base64로), ANDROID_KEYSTORE_PASSWORD
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['desktop/**', 'android/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+env:
+  APP: EmberFLIP
+  ANDROID_PKG: app.emberflip
+  ANDROID_BG: '#1c2232'
+  ICONMODE: smooth
+  ELECTRON: 45.5.0
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      ver: ${{ steps.v.outputs.ver }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="$(node -p "require('./desktop/package.json').version")"; fi
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::태그는 v1.4.0 처럼 v + 숫자.숫자.숫자 여야 합니다 (받은 값: $V)"; exit 1; }
+          echo "ver=$V" >> "$GITHUB_OUTPUT"; echo "버전 $V"
+
+  desktop:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, platform: win32, arch: x64, out: win-x64 }
+          - { os: macos-latest, platform: darwin, arch: arm64, out: mac-arm64 }   # Apple 칩만 (Intel 맥 빌드는 안 함)
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: 앱 폴더 준비 (웹버전 index.html 포함)
+        shell: bash
+        run: |
+          cp index.html desktop/index.html
+          cd desktop && npm pkg set version=${{ needs.version.outputs.ver }}
+      - name: 패키징
+        shell: bash
+        run: |
+          npx --yes @electron/packager@18 desktop "$APP" --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} \
+            --electron-version=$ELECTRON --icon=desktop/build/icon --asar --overwrite --out=dist \
+            --app-version=${{ needs.version.outputs.ver }} --build-version=${{ needs.version.outputs.ver }} \
+            --app-copyright="$APP" --win32metadata.ProductName="$APP" --win32metadata.FileDescription="$APP" --win32metadata.CompanyName="$APP"
+      - name: zip (윈도우)
+        if: matrix.platform == 'win32'
+        shell: pwsh
+        run: Compress-Archive -Path "dist/$env:APP-win32-x64" -DestinationPath "$env:APP-${{ matrix.out }}.zip"
+      - name: 임시 서명(ad-hoc) + zip (맥)
+        if: matrix.platform == 'darwin'
+        run: |
+          codesign --force --deep --sign - "dist/$APP-darwin-arm64/$APP.app"
+          codesign --verify --deep --strict "dist/$APP-darwin-arm64/$APP.app"
+          ditto -c -k --sequesterRsrc --keepParent "dist/$APP-darwin-arm64/$APP.app" "$APP-${{ matrix.out }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP }}-${{ matrix.out }}
+          path: ${{ env.APP }}-${{ matrix.out }}.zip
+          if-no-files-found: error
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: 도구 준비
+        run: |
+          pip install --quiet pillow
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" "platforms;android-34" > /dev/null
+      - name: 서명 키
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/release.jks"
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$KS"
+            echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::Secrets ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD 가 없습니다. 같은 키로 서명해야 기존 앱 위에 업데이트됩니다."; exit 1
+          else
+            echo "::warning::서명 키 Secrets가 없어 시험용 임시 키로 서명합니다 (설치용 아님)."
+            keytool -genkeypair -keystore "$KS" -storepass testpass -keypass testpass -alias test -keyalg RSA -keysize 2048 -validity 1 -dname CN=test > /dev/null 2>&1
+            echo "KS_PASS=testpass" >> "$GITHUB_ENV"
+          fi
+          echo "KS_FILE=$KS" >> "$GITHUB_ENV"
+      - name: APK 빌드
+        run: |
+          BT="$ANDROID_HOME/build-tools/35.0.0" AJ="$ANDROID_HOME/platforms/android-34/android.jar" \
+          VERSION_NAME=${{ needs.version.outputs.ver }} WORK="$RUNNER_TEMP/work" \
+            bash android/build.sh "$ANDROID_PKG" "$APP" index.html desktop/build/icon.png "$ANDROID_BG" "$APP-android.apk"
+          rm -f "$KS_FILE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP }}-android
+          path: ${{ env.APP }}-android.apk
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, desktop, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: ls -la out
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ env.APP }} v${{ needs.version.outputs.ver }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            out/${{ env.APP }}-win-x64.zip
+            out/${{ env.APP }}-mac-arm64.zip
+            out/${{ env.APP }}-android.apk

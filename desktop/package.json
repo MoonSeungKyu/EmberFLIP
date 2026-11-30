@@ -1,0 +1,11 @@
+{
+  "name": "emberflip",
+  "productName": "EmberFLIP",
+  "version": "1.1.2",
+  "description": "EmberFLIP - effect sequence drawing tool",
+  "main": "main.js",
+  "author": "EmberFLIP",
+  "license": "UNLICENSED",
+  "updateUrl": "https://zetmasin.github.io/EmberFLIP/index.html",
+  "updateMark": "<title>EmberFLIP"
+}
