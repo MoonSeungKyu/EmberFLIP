@@ -14,6 +14,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
+import android.database.Cursor;
 import android.util.Base64;
 import android.view.View;
 import android.view.Window;
@@ -40,14 +42,18 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 
+import org.json.JSONObject;
+
 public class MainActivity extends Activity {
     static final String HOST = "app.local";
     static final String APP = "__APP__";
     static final int REQ_FILE = 11;
+    static final int REQ_SAVE = 12;
     // 자동 업데이트: 이 주소에서 최신 HTML을 받아 앱 안에 보관 (빈 문자열이면 끔). build.sh가 채움
     static final String UPDATE_URL = "__URL__";
     WebView web;
     ValueCallback<Uri[]> fileCb;
+    final Bridge bridge = new Bridge();
     long lastBack = 0;
 
     @Override
@@ -85,7 +91,7 @@ public class MainActivity extends Activity {
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setSupportMultipleWindows(false);
-        web.addJavascriptInterface(new Bridge(), "EmberAndroid");
+        web.addJavascriptInterface(bridge, "EmberAndroid");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -238,7 +244,19 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
+        if (req == REQ_SAVE) { // 다른 이름으로 저장: 고른 위치(uri)를 JS로 돌려줌, 취소면 빈 문자열
+            Uri u = res == RESULT_OK && data != null ? data.getData() : null;
+            if (u != null) keep(u, data.getFlags());
+            String js = "window.__emberPicked&&window.__emberPicked(" + JSONObject.quote(u != null ? u.toString() : "") + ")";
+            web.evaluateJavascript(js, null);
+            return;
+        }
         if (req != REQ_FILE || fileCb == null) { super.onActivityResult(req, res, data); return; }
+        bridge.lastOpened = "";
+        if (res == RESULT_OK && data != null && data.getClipData() == null && data.getData() != null) {
+            bridge.lastOpened = data.getData().toString(); // 연 프로젝트 파일: 저장할 때 이 파일에 덮어쓰기
+            keep(data.getData(), data.getFlags());
+        }
         Uri[] out = null;
         if (res == RESULT_OK && data != null) {
             if (data.getClipData() != null) {
@@ -251,10 +269,55 @@ public class MainActivity extends Activity {
         fileCb = null;
     }
 
+    // 고른 파일에 앱을 다시 켠 뒤에도 쓸 수 있게 권한 유지 (되면)
+    void keep(Uri u, int flags) {
+        try { getContentResolver().takePersistableUriPermission(u, flags & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION)); }
+        catch (Exception ignored) {}
+    }
+
     // 저장: 다운로드/<앱 이름> 폴더에 바로 저장. JS에서 base64 조각으로 나눠 보냄
+    // 프로젝트 덮어쓰기(beginAt): 이미 저장했거나 연 파일(uri)에 다시 씀. 다 받은 뒤 한 번에 써서 중간에 실패해도 원본이 반쯤 지워지지 않게
     class Bridge {
         OutputStream os; Uri pending; File file; String curName;
+        Uri target; ByteArrayOutputStream buf;
+        String lastUri = "", lastOpened = "";
         long lastToast = 0;
+
+        @JavascriptInterface
+        public synchronized String beginAt(String uri) {
+            abort();
+            try { target = Uri.parse(uri); buf = new ByteArrayOutputStream(); os = buf; return "ok"; }
+            catch (Exception e) { abort(); return "fail"; }
+        }
+
+        // 다른 이름으로 저장: 시스템 저장 화면(위치·이름 고르기). 결과는 window.__emberPicked(uri)로
+        @JavascriptInterface
+        public String pickSave(final String name) {
+            runOnUiThread(new Runnable() { public void run() {
+                try {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType(mime(name));
+                    i.putExtra(Intent.EXTRA_TITLE, name);
+                    startActivityForResult(i, REQ_SAVE);
+                } catch (Exception e) { web.evaluateJavascript("window.__emberPicked&&window.__emberPicked('')", null); }
+            } });
+            return "ok";
+        }
+
+        @JavascriptInterface public String lastSaved() { return lastUri; }
+        @JavascriptInterface public String opened() { return lastOpened; }
+
+        @JavascriptInterface
+        public String nameOf(String uri) {
+            try {
+                Uri u = Uri.parse(uri);
+                if ("file".equals(u.getScheme())) return new File(u.getPath()).getName();
+                Cursor c = getContentResolver().query(u, new String[]{"_display_name"}, null, null, null);
+                if (c != null) { try { if (c.moveToFirst()) return c.getString(0); } finally { c.close(); } }
+            } catch (Exception ignored) {}
+            return "";
+        }
 
         @JavascriptInterface
         public String version() {
@@ -302,12 +365,22 @@ public class MainActivity extends Activity {
             if (os == null) return "fail";
             try {
                 os.close(); os = null;
+                if (target != null) {
+                    ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(target, "rw");
+                    FileOutputStream fo = new FileOutputStream(pfd.getFileDescriptor());
+                    try { fo.getChannel().truncate(0); fo.write(buf.toByteArray()); fo.flush(); }
+                    finally { fo.close(); pfd.close(); }
+                    lastUri = target.toString(); target = null; buf = null;
+                    return "ok";
+                }
                 if (pending != null) {
+                    lastUri = pending.toString();
                     ContentValues v = new ContentValues();
                     v.put("is_pending", 0);
                     getContentResolver().update(pending, v, null, null);
                     pending = null;
                 } else if (file != null) {
+                    lastUri = Uri.fromFile(file).toString();
                     MediaScannerConnection.scanFile(MainActivity.this, new String[]{file.getAbsolutePath()}, null, null);
                     file = null;
                 }
@@ -322,7 +395,7 @@ public class MainActivity extends Activity {
 
         void abort() {
             try { if (os != null) os.close(); } catch (Exception ignored) {}
-            os = null;
+            os = null; target = null; buf = null;
             if (pending != null) { try { getContentResolver().delete(pending, null, null); } catch (Exception ignored) {} pending = null; }
             if (file != null) { file.delete(); file = null; }
         }
