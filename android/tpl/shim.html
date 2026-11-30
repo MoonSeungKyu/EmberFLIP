@@ -6,5 +6,5 @@ async function one(name,data){var u=data instanceof Uint8Array?data:new Uint8Arr
  if(A.begin(String(name))!=='ok')return 'fail';var CH=786432;
  for(var i=0;i<u.length;i+=CH){if(A.append(b64(u.subarray(i,i+CH)))!=='ok')return 'fail';if(i&&(i/CH)%8===0)await new Promise(function(r){setTimeout(r,0)});}
  return A.end();}
-window.emberDesktop={platform:'android',save:function(n,d){var p=q.then(function(){return one(n,d)});q=p.catch(function(){});return p;}};
+window.emberDesktop={platform:'android',appVersion:A.version?String(A.version()):'',save:function(n,d){var p=q.then(function(){return one(n,d)});q=p.catch(function(){});return p;}};
 })();</script>

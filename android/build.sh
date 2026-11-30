@@ -5,7 +5,7 @@
 # 환경 변수
 #   KS_FILE, KS_PASS   서명 키(release.jks)와 비밀번호. 필수. 공개 저장소에 절대 넣지 말 것
 #   KEY_PASS           키 비밀번호 (생략하면 KS_PASS)
-#   VERSION_NAME       예: 1.4.0 (생략하면 1.3.0)
+#   VERSION_NAME       예: 1.4.0 (생략하면 html의 <meta name="app-version">)
 #   VERSION_CODE       정수, 이전보다 커야 업데이트 설치됨 (생략하면 VERSION_NAME에서 계산: 1.4.0 → 10400)
 #   ICONMODE           smooth(기본) / pixel(최근접 축소, DotFLIP)
 #   BT, AJ             build-tools 폴더, android.jar (생략하면 우분투 apt 경로)
@@ -13,7 +13,8 @@ set -e
 PKG=$1; APP=$2; HTML=$3; ICON=$4; BG=$5; OUT=$6; URL=${7-https://zetmasin.github.io/$APP/index.html}
 : "${KS_FILE:?KS_FILE (release.jks 경로) 필요}"; : "${KS_PASS:?KS_PASS (키 저장소 비밀번호) 필요}"
 KEY_PASS=${KEY_PASS:-$KS_PASS}
-VNAME=${VERSION_NAME:-1.3.0}
+VNAME=${VERSION_NAME:-$(sed -n 's/.*<meta name="app-version" content="\([0-9.]*\)".*/\1/p' "$HTML" | head -1)}
+: "${VNAME:?버전 없음: VERSION_NAME 또는 html의 <meta name=app-version>}"
 if [ -z "$VERSION_CODE" ]; then IFS=. read -r a b c <<<"${VNAME%%-*}"; VERSION_CODE=$(( ${a:-0}*10000 + ${b:-0}*100 + ${c:-0} )); fi
 S=$(cd "$(dirname "$0")" && pwd)
 BT=${BT:-/usr/lib/android-sdk/build-tools/29.0.3}; AJ=${AJ:-/usr/lib/android-sdk/platforms/android-23/android.jar}
