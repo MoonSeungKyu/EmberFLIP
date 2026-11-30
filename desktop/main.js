@@ -96,6 +96,34 @@ ipcMain.handle('ember:save', async (_e, name, data) => {
   catch (err) { return 'fail'; }
 });
 
+// 프로젝트 저장(포토샵식): 이번 실행에서 사용자가 대화창으로 고른(열기·저장) 파일이면 묻지 않고 덮어쓰기.
+// 처음 저장, 다른 이름으로 저장, 대화창으로 고른 적 없는 경로(지난 실행의 최근 프로젝트 등)는 위치를 물음
+const picked = new Set();
+ipcMain.handle('ember:save-at', async (_e, file, name, data) => {
+  const safe = String(name).replace(/[\\/:*?"<>|]/g, '_');
+  let target = file && picked.has(String(file)) ? String(file) : null;
+  if (!target) {
+    const ext = path.extname(safe).slice(1) || '*';
+    const def = file && path.isAbsolute(String(file)) ? String(file) : path.join(lastDir || app.getPath('documents'), safe);
+    const r = await dialog.showSaveDialog(win, { defaultPath: def, filters: [{ name: ext.toUpperCase(), extensions: [ext] }, { name: '모든 파일', extensions: ['*'] }] });
+    if (r.canceled || !r.filePath) return { status: 'cancel' };
+    target = r.filePath;
+  }
+  try {
+    await fs.promises.writeFile(target, Buffer.from(data));
+    picked.add(target); lastDir = path.dirname(target);
+    return { status: 'ok', path: target, name: path.basename(target) };
+  } catch (err) { return { status: 'fail' }; }
+});
+ipcMain.handle('ember:open', async () => {
+  const r = await dialog.showOpenDialog(win, { defaultPath: lastDir || app.getPath('documents'), properties: ['openFile'],
+    filters: [{ name: 'EmberFLIP 프로젝트', extensions: ['efl', 'json'] }, { name: '모든 파일', extensions: ['*'] }] });
+  if (r.canceled || !r.filePaths || !r.filePaths[0]) return null;
+  const p = r.filePaths[0];
+  try { const text = await fs.promises.readFile(p, 'utf8'); picked.add(p); lastDir = path.dirname(p); return { path: p, name: path.basename(p), text }; }
+  catch (err) { return { error: true }; }
+});
+
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(() => { Menu.setApplicationMenu(NATIVE_MENU?Menu.buildFromTemplate([{role:'appMenu'}]):null); createWindow(); });
 app.on('window-all-closed', () => app.quit());

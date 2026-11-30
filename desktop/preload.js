@@ -1,6 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('emberDesktop', {
   save: (name, data) => ipcRenderer.invoke('ember:save', name, data),
+  // 프로젝트 저장: file(경로)이 있으면 그 파일에 덮어쓰기, 없으면 위치를 물음 → { status, path, name }
+  saveAt: (file, name, data) => ipcRenderer.invoke('ember:save-at', file || null, name, data),
+  // 프로젝트 열기: 파일 고르기 → { path, name, text } (취소면 null)
+  openProject: () => ipcRenderer.invoke('ember:open'),
   appVersion: (() => { try { return ipcRenderer.sendSync('ember:version'); } catch (_) { return ''; } })(),
   platform: process.platform
 });
