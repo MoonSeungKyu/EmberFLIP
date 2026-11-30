@@ -2,9 +2,13 @@
 <style>html,body{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}input,textarea,[contenteditable]{-webkit-user-select:text;user-select:text}</style>
 <script>(function(){var A=window.EmberAndroid;if(!A)return;var q=Promise.resolve();
 function b64(u){var s='',C=0x8000;for(var i=0;i<u.length;i+=C)s+=String.fromCharCode.apply(null,u.subarray(i,i+C));return btoa(s);}
-async function one(name,data){var u=data instanceof Uint8Array?data:new Uint8Array(data);
- if(A.begin(String(name))!=='ok')return 'fail';var CH=786432;
+async function one(name,data,at){var u=data instanceof Uint8Array?data:new Uint8Array(data);
+ if((at?A.beginAt(String(at)):A.begin(String(name)))!=='ok')return 'fail';var CH=786432;
  for(var i=0;i<u.length;i+=CH){if(A.append(b64(u.subarray(i,i+CH)))!=='ok')return 'fail';if(i&&(i/CH)%8===0)await new Promise(function(r){setTimeout(r,0)});}
  return A.end();}
-window.emberDesktop={platform:'android',appVersion:A.version?String(A.version()):'',save:function(n,d){var p=q.then(function(){return one(n,d)});q=p.catch(function(){});return p;}};
+function pick(n){return new Promise(function(res){window.__emberPicked=function(u){window.__emberPicked=null;res(u||'');};if(A.pickSave(String(n))!=='ok'){window.__emberPicked=null;res('');}});}
+async function at(ref,n,d,ask){var u=ref||'';if(!u&&ask){u=await pick(n);if(!u)return{status:'cancel'};}
+ if(await one(n,d,u)!=='ok')return{status:'fail'};var s=String(A.lastSaved());return{status:'ok',path:s,name:String(A.nameOf(s))||n};}
+window.emberDesktop={platform:'android',appVersion:A.version?String(A.version()):'',save:function(n,d){var p=q.then(function(){return one(n,d)});q=p.catch(function(){});return p;},
+ saveAt:function(r,n,d,ask){var p=q.then(function(){return at(r,n,d,ask)});q=p.catch(function(){});return p;},opened:function(){return String(A.opened())}};
 })();</script>
