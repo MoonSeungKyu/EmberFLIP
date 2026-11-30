@@ -115,6 +115,12 @@ header{flex:none;margin-bottom:6px;display:flex;align-items:center;gap:6px;flex-
 .bg-custom .sw{width:22px;height:22px}
 #bgCustom{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;right:10px;bottom:10px}
 .zsep{width:1px;height:16px;background:var(--line);margin:0 4px}
+.zoom-pct{width:56px;height:24px;box-sizing:border-box;text-align:center;font-family:var(--font-num);font-size:12px;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.zoom-pct:focus{outline:none;border-color:#888;background:var(--field)}
+.snap-btn{width:28px;height:26px;display:grid;place-items:center;background:var(--field);border:1px solid var(--line);border-radius:4px;color:var(--dim);cursor:pointer;padding:0;margin-right:6px}
+.snap-btn:hover{color:#fff;border-color:#777}
+.snap-btn[aria-pressed=true]{color:#fff;background:var(--sel);border-color:#888}
+.snap-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 
 .side{grid-column:4;grid-row:2;display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .side-top{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px}
@@ -618,7 +624,8 @@ input[type=range],input[type=checkbox],input[type=radio]{accent-color:var(--acce
 .chip{background:rgba(28,28,30,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.08);border-radius:6px}
 .chip-b{border-radius:6px;border-color:rgba(255,255,255,.08)}
 .chip-b:hover,.chip-b.on{border-color:var(--accent)}
-.bg-btn,.guide-btn,.guide-car{background:rgba(255,255,255,.08);border-color:transparent}
+.bg-btn,.guide-btn,.guide-car,.snap-btn,.zoom-pct{background:rgba(255,255,255,.08);border-color:transparent}
+.snap-btn,.zoom-pct{border-radius:6px}.snap-btn[aria-pressed=true]{background:var(--accent);border-color:transparent;color:var(--accent-fg)}.zoom-pct:focus{background:rgba(255,255,255,.14);border-color:transparent;box-shadow:0 0 0 1px #888}
 .bg-btn{border-radius:6px}.guide-btn{border-radius:6px 0 0 6px}.guide-car{border-radius:0 6px 6px 0;border-left:1px solid rgba(0,0,0,.3)}
 .guide-btn[aria-pressed=true]{background:var(--accent);border-color:transparent}
 /* 도킹 창: 둥근 카드 + 알약 탭 */
@@ -949,6 +956,7 @@ html,body{margin:0}
           <button role="menuitem" data-cmd="view.rotReset"><span>화면 회전 초기화</span><kbd></kbd></button>
           <div class="menu-sep" role="separator"></div>
           <button role="menuitem" data-cmd="view.guide"><span>가운데 십자 가이드</span><kbd></kbd></button>
+          <button role="menuitem" data-cmd="view.snap"><span>가이드 스냅</span><kbd></kbd></button>
           <div class="menu-sep" role="separator"></div>
           <button role="menuitem" data-cmd="tl.zoomIn"><span>타임라인 확대</span><kbd></kbd></button>
           <button role="menuitem" data-cmd="tl.zoomOut"><span>타임라인 축소</span><kbd></kbd></button>
@@ -1002,7 +1010,7 @@ html,body{margin:0}
     <button class="tool" data-tool="smudge" title="손가락 문지르기 (W)" aria-label="손가락 문지르기"><svg viewBox="0 0 24 24"><path d="M9.5 13V5.2a1.6 1.6 0 0 1 3.2 0V11"/><path d="M12.7 10.4a1.6 1.6 0 0 1 3.1.4v1.4M15.8 11.6a1.5 1.5 0 0 1 3 .5v3.4a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.6-2.2L5 15.9a1.5 1.5 0 0 1 2.3-1.9L9.5 16"/><path d="M3 5.5c1.5-1 3-1 4.5 0" class="lz"/></svg><kbd>W</kbd></button>
     <button class="tool" data-tool="fill" title="페인트 통 (G)" aria-label="페인트 통"><svg viewBox="0 0 24 24"><path d="M5 11l7-7 7 7-7 7z"/><path d="M5 11h14"/><path d="M20 15s1.6 2 1.6 3.1a1.6 1.6 0 0 1-3.2 0C18.4 17 20 15 20 15z"/></svg><kbd>G</kbd></button>
     <button class="tool" data-tool="gfill" title="그라디언트 도구 (G 한 번 더)" aria-label="그라디언트 도구"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="1.5"/><path class="gf" d="M6 9h3v6H6zM11 9h2v6h-2zM15 9h1v6h-1z"/></svg><kbd>G</kbd></button>
-    <button class="tool" data-tool="shape" title="도형 (U) · 선 · 사각형 · 타원" aria-label="도형"><svg viewBox="0 0 24 24"><rect x="3.5" y="10" width="10" height="10" rx="1"/><circle cx="15.5" cy="8.5" r="5"/></svg><kbd>U</kbd></button>
+    <button class="tool" data-tool="shape" title="도형 (U) · 선 · 사각형 · 원형 · 타원" aria-label="도형"><svg viewBox="0 0 24 24"><rect x="3.5" y="10" width="10" height="10" rx="1"/><circle cx="15.5" cy="8.5" r="5"/></svg><kbd>U</kbd></button>
     <button class="tool" data-tool="picker" title="스포이드 (I, 또는 Alt+클릭)" aria-label="스포이드"><svg viewBox="0 0 24 24"><path d="M5 19l1-4 8.5-8.5a2.1 2.1 0 0 1 3 3L9 18z"/><path d="M15 4l5 5"/></svg><kbd>I</kbd></button>
     <div class="sep"></div>
     <button class="tool" data-tool="hand" title="손 도구 (H, 또는 Space+드래그)" aria-label="손 도구"><svg viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11.5v-8a1.5 1.5 0 0 1 3 0v8M14 11.5V5a1.5 1.5 0 0 1 3 0v7.5M17 9.5a1.5 1.5 0 0 1 3 0V15a7 7 0 0 1-7 7h-1a7 7 0 0 1-5.6-2.8L3.6 15.5a1.6 1.6 0 0 1 2.5-2L8 15.5"/></svg><kbd>H</kbd></button>
@@ -1034,6 +1042,7 @@ html,body{margin:0}
       <span class="chip sample-note" id="sampleNote" hidden>예시 이펙트예요. 새로 만들기로 비울 수 있어요.</span>
       <button class="chip rot-chip" id="rotChip" title="클릭하면 회전을 0°로 되돌려요" hidden>⟲ <b id="rotOut">0°</b></button>
       <div class="zoom">
+        <button class="snap-btn" id="snapBtn" title="스냅: 이미지를 옮기거나 크기를 바꿀 때 끝·중앙이 가이드 선과 캔버스 가장자리에 붙어요 (Alt: 잠시 끔)" aria-label="가이드 스냅" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M10 4v8a2 2 0 0 0 4 0V4"/><path d="M6 8h4M14 8h4"/></svg></button>
         <div class="guide-wrap"><button class="guide-btn" id="guideBtn" title="가운데 십자 가이드 보이기 / 숨기기" aria-label="가운데 십자 가이드" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path class="gd" d="M12 3.5v17M3.5 12h17"/></svg></button><button class="guide-car" id="guideCar" title="가이드 선 색" aria-label="가이드 선 색" aria-haspopup="menu" aria-expanded="false"><i id="guideCarSw"></i>▾</button>
           <div class="bg-menu guide-menu" id="guideMenu" role="menu" aria-label="가이드 선 색" hidden>
             <div class="pop-title" style="margin:0 0 6px">가이드 선 색</div>
@@ -1054,9 +1063,11 @@ html,body{margin:0}
           <input type="color" id="bgCustom" value="#1e2a3a" tabindex="-1" aria-label="사용자 정의 배경색">
         </div></div>
         <span class="zsep"></span>
-        <button class="btn sm" id="zoomOut" aria-label="축소">−</button>
         <button class="btn sm" id="zoomCenter" title="크기는 그대로 두고 캔버스를 가운데로">가운데</button>
-        <button class="btn sm" id="zoomFit">맞춤</button>
+        <button class="btn sm" id="zoomFit" title="화면에 맞춤">맞춤</button>
+        <span class="zsep"></span>
+        <button class="btn sm" id="zoomOut" aria-label="축소">−</button>
+        <input class="zoom-pct" id="zoomPct" type="text" inputmode="decimal" value="100%" title="현재 배율 · 클릭해서 숫자를 입력하고 Enter" aria-label="배율 (%)" spellcheck="false" autocomplete="off">
         <button class="btn sm" id="zoomIn" aria-label="확대">+</button>
       </div>
     </div>
@@ -1547,7 +1558,7 @@ function render(){
   if(S.loopSeam&&S.N>1&&S.rB>S.rA){ const la=Math.max(.3,S.onionAlpha); if(S.cur===S.rB) drawOnion(S.rA,la,'#3ddc84'); else if(S.cur===S.rA) drawOnion(S.rB,la,'#ff4a5a'); }
   composite(vctx,S.cur,true);
   if(SYM.mode!=='off'&&symTool()) drawSymAxes(vctx);
-  if(xf) drawXf(vctx);
+  if(xf){ drawXf(vctx); drawSnapLines(vctx); }
   if(sel.has&&!xf) drawAnts(vctx);
   if(lassoPts) drawLassoPath(vctx);
   if(gLine) drawGLine(vctx);
@@ -2633,12 +2644,12 @@ function buildOptBar(){
     symOpt(ob,el,sep);
     if(t==='eraser'){ sep(); const h=document.createElement('p'); h.className='hint'; h.textContent='브러시와 같은 모양 · 경도를 써요'; ob.append(h); }
   } else if(t==='shape'){
-    const d=document.createElement('div'); d.className='ob-seg'; [['line','선'],['rect','사각형'],['ellipse','타원']].forEach(([k,n])=>{ const b=document.createElement('button'); b.textContent=n; b.className=SHP.kind===k?'on':''; b.onclick=()=>{ SHP.kind=k; saveSHP(); buildOptBar(); }; d.append(b); }); ob.append(d);
+    const d=document.createElement('div'); d.className='ob-seg'; [['line','선'],['rect','사각형'],['circle','원형'],['ellipse','타원']].forEach(([k,n])=>{ const b=document.createElement('button'); b.textContent=n; b.className=SHP.kind===k?'on':''; b.onclick=()=>{ SHP.kind=k; saveSHP(); buildOptBar(); }; d.append(b); }); ob.append(d);
     if(SHP.kind!=='line'){ const f=el(`<input type="checkbox" ${SHP.fill?'checked':''}> 채우기`); f.classList.add('chk'); f.querySelector('input').onchange=e=>{ SHP.fill=e.target.checked; saveSHP(); buildOptBar(); }; }
     if(SHP.kind==='line'||!SHP.fill){ const w=el(`두께 <input type="number" min="1" max="200" value="${SHP.w}" aria-label="선 두께">px`); w.querySelector('input').oninput=e=>{ if(e.target.value!==''){ SHP.w=Math.max(1,Math.min(200,+e.target.value)); saveSHP(); } }; }
     sep(); mirror('opacity','불투명도','%');
     symOpt(ob,el,sep);
-    sep(); const h=document.createElement('p'); h.className='hint'; h.textContent='전경색으로 그려요 · Shift: 정사각형 · 정원 · 45° 선'; ob.append(h);
+    sep(); const h=document.createElement('p'); h.className='hint'; h.textContent=SHP.kind==='circle'?'전경색으로 그려요 · 누른 곳이 중심, 끌어서 반지름':'전경색으로 그려요 · Shift: 정사각형 · 정원 · 45° 선'; ob.append(h);
   } else if(t==='marquee'){
     const d=document.createElement('div'); d.className='ob-seg'; [['rect','사각형'],['ellipse','원형']].forEach(([k,n])=>{ const b=document.createElement('button'); b.textContent=n; b.className=S.marqKind===k?'on':''; b.onclick=()=>setMarqKind(k); d.append(b); }); ob.append(d);
     const h=document.createElement('p'); h.className='hint'; h.textContent='Shift: 추가 (그리는 중엔 정비율) · Alt: 빼기 (그리는 중엔 중심에서) · Ctrl+드래그: 잘라서 이동 · Ctrl+Alt+드래그: 복사해서 이동 · Ctrl+T: 변형'; ob.append(h);
@@ -2731,7 +2742,8 @@ on('tNext',stopThen(()=>setFrame(S.cur<S.N-1?S.cur+1:0)));
 /* ================= 줌 ================= */
 function fitScale(){ const r=$('stage').getBoundingClientRect(); return Math.max(.1,Math.min((r.width-24)/S.W,(r.height-70)/S.H)); }
 function applyZoom(){ const sc=S.zoom||fitScale(); view.style.width=Math.round(S.W*sc)+'px'; view.style.height=Math.round(S.H*sc)+'px'; view.style.imageRendering=sc>=3?'pixelated':'auto'; applyView(); }
-function applyView(){ S.panX=S.panX||0; S.panY=S.panY||0; S.rot=S.rot||0; $('stageInner').style.transform=`translate(${S.panX}px,${S.panY}px) rotate(${S.rot}deg)`;
+function syncZoomPct(){ const z=$('zoomPct'); if(!z||document.activeElement===z) return; const p=(S.zoom||fitScale())*100; z.value=(p<10?p.toFixed(1):Math.round(p))+'%'; }
+function applyView(){ S.panX=S.panX||0; S.panY=S.panY||0; S.rot=S.rot||0; $('stageInner').style.transform=`translate(${S.panX}px,${S.panY}px) rotate(${S.rot}deg)`; syncZoomPct();
   const r=((Math.round(S.rot)%360)+540)%360-180; $('rotChip').hidden=!r; $('rotOut').textContent=r+'°'; }
 function zoomAt(k,cx,cy){ const s0=S.zoom||fitScale(), s1=Math.max(.1,Math.min(32,s0*k)), kk=s1/s0; const r=view.getBoundingClientRect(), vx=r.left+r.width/2, vy=r.top+r.height/2;
   if(cx!=null){ S.panX+=(cx-vx)*(1-kk); S.panY+=(cy-vy)*(1-kk); } S.zoom=s1; applyZoom(); }
@@ -2814,8 +2826,22 @@ window.addEventListener('blur',()=>{ spaceHeld=false; syncNavCursor(); if(rTap){
 new ResizeObserver(()=>{ if(!S.zoom) applyZoom(); }).observe($('stage'));
 on('zoomFit',()=>{ S.zoom=0; S.panX=S.panY=0; applyZoom(); });
 on('zoomCenter',()=>{ S.panX=S.panY=0; applyView(); });
-on('zoomIn',()=>{ S.zoom=Math.min(16,(S.zoom||fitScale())*1.25); applyZoom(); });
+on('zoomIn',()=>{ S.zoom=Math.min(32,(S.zoom||fitScale())*1.25); applyZoom(); });
 on('zoomOut',()=>{ S.zoom=Math.max(.1,(S.zoom||fitScale())/1.25); applyZoom(); });
+/* 배율 직접 입력: 숫자(%) 입력 후 Enter, Esc는 취소, ↑↓는 10%씩 */
+(()=>{ const z=$('zoomPct');
+  const setPct=p=>{ if(!isFinite(p)||p<=0) return; const s0=S.zoom||fitScale(), s1=Math.max(.1,Math.min(32,p/100)), r=$('stage').getBoundingClientRect(); zoomAt(s1/s0,r.left+r.width/2,r.top+r.height/2); };
+  const commit=()=>{ const v=parseFloat(String(z.value).replace(/[^0-9.]/g,'')); setPct(v); z.blur(); syncZoomPct(); };
+  let justFocused=false;
+  z.addEventListener('focus',()=>{ z.value=String(Math.round((S.zoom||fitScale())*1000)/10); z.select(); justFocused=true; });
+  z.addEventListener('mouseup',e=>{ if(justFocused){ e.preventDefault(); justFocused=false; } });
+  z.addEventListener('blur',()=>syncZoomPct());
+  z.addEventListener('keydown',e=>{ e.stopPropagation();
+    if(e.key==='Enter'){ e.preventDefault(); commit(); }
+    else if(e.key==='Escape'){ e.preventDefault(); z.blur(); }
+    else if(e.key==='ArrowUp'||e.key==='ArrowDown'){ e.preventDefault(); const cur=parseFloat(z.value)||(S.zoom||fitScale())*100, st=e.shiftKey?100:10, n=Math.max(10,Math.round((cur+(e.key==='ArrowUp'?st:-st))/st)*st); setPct(n); z.value=String(Math.round((S.zoom||fitScale())*1000)/10); z.select(); } });
+  z.addEventListener('wheel',e=>e.stopPropagation(),{passive:true});
+})();
 
 /* ================= UI 바인딩 ================= */
 function bindRange(id,fn,suffix=''){ const el=$(id), o=$(id+'Out'); const upd=()=>{ fn(+el.value); if(o) o.textContent=el.value+suffix; }; el.addEventListener('input',upd); upd(); }
@@ -2866,6 +2892,10 @@ document.addEventListener('pointerdown',e=>{ if(!$('guideMenu').hidden&&!e.targe
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!$('guideMenu').hidden) guideMenu(false); });
 setGuideCol(guideCol); setGuide(!!S.guide);
 on('guideBtn',()=>setGuide(!S.guide));
+try{ S.snap=localStorage.getItem('fx-flipbook-snap')!=='0'; }catch(_){ S.snap=true; }
+function setSnap(v){ S.snap=v; $('snapBtn').setAttribute('aria-pressed',v); try{ localStorage.setItem('fx-flipbook-snap',v?'1':'0'); }catch(_){} if(typeof toast==='function'&&setSnap.ready) toast(v?'가이드 스냅 켬':'가이드 스냅 끔'); }
+setSnap(S.snap!==false); setSnap.ready=true;
+on('snapBtn',()=>setSnap(!S.snap));
 function bgMenu(open){ $('bgMenu').hidden=!open; $('bgBtn').setAttribute('aria-expanded',open); }
 on('bgBtn',e=>{ e.stopPropagation(); bgMenu($('bgMenu').hidden); });
 document.querySelectorAll('.bg-opt').forEach(b=>b.addEventListener('click',()=>{ setCanvasBg(b.dataset.bg,true); bgMenu(false); }));
@@ -2931,7 +2961,7 @@ const CMDS=[
   ['도구','tool.eraser','지우개',['E'],()=>setTool('eraser')],
   ['도구','tool.smudge','손가락 문지르기',['W'],()=>setTool('smudge')],
   ['도구','tool.move','변형 (이동 · 크기 · 회전)',['V'],()=>setTool('move')],
-  ['도구','tool.shape','도형 (선 · 사각형 · 타원)',['U'],()=>setTool('shape')],
+  ['도구','tool.shape','도형 (선 · 사각형 · 원형 · 타원)',['U'],()=>setTool('shape')],
   ['레이어','layer.alock','알파 잠금 켜기 / 끄기',['A'],()=>{ const l=L(); if(!l||S.selF!=null) return; l.alock=!l.alock; buildTimeline(); buildLayerList(); dirty(); toast(l.alock?`알파 잠금 켰어요 · ${l.name}`:`알파 잠금 껐어요 · ${l.name}`); }],
   ['도구','tool.picker','스포이드',['I'],()=>setTool('picker')],
   ['도구','tool.marquee','선택 윤곽 (한 번 더: 사각형 ↔ 원형)',['M'],()=>{ if(S.tool==='marquee') setMarqKind(S.marqKind==='rect'?'ellipse':'rect'); else setTool('marquee'); }],
@@ -2990,6 +3020,7 @@ const CMDS=[
   ['보기','view.fit','화면에 맞춤',['Ctrl+0'],clickId('zoomFit')],
   ['보기','view.center','캔버스 가운데로 (크기 유지)',[],clickId('zoomCenter')],
   ['보기','view.guide','가운데 십자 가이드 보이기 / 숨기기',["Ctrl+;"],()=>setGuide(!S.guide)],
+  ['보기','view.snap','가이드 스냅 켜기 / 끄기',["Ctrl+Shift+;"],()=>setSnap(!S.snap)],
   ['보기','view.rotReset','회전 초기화',[],()=>{ S.rot=0; applyView(); }],
   ['보기','tl.zoomIn','타임라인 확대',['Alt+='],()=>setTlZoom(CW*1.25)],
   ['보기','tl.zoomOut','타임라인 축소',['Alt+-'],()=>setTlZoom(CW/1.25)],
@@ -3205,11 +3236,12 @@ var shp=null;
 var SHP=(()=>{ const d={kind:'rect',fill:false,w:4}; try{ return {...d,...JSON.parse(localStorage.getItem('fx-flipbook-shape')||'{}')}; }catch(_){ return d; } })();
 const saveSHP=()=>{ try{ localStorage.setItem('fx-flipbook-shape',JSON.stringify(SHP)); }catch(_){} };
 function paintShape(ctx,g){ let {p0:a,p1:b}=g, x1=b.x, y1=b.y;
-  if(g.shift){ if(SHP.kind==='line'){ const ang=Math.round(Math.atan2(y1-a.y,x1-a.x)/(Math.PI/4))*(Math.PI/4), r=Math.hypot(x1-a.x,y1-a.y); x1=a.x+Math.cos(ang)*r; y1=a.y+Math.sin(ang)*r; }
+  if(g.shift&&SHP.kind!=='circle'){ if(SHP.kind==='line'){ const ang=Math.round(Math.atan2(y1-a.y,x1-a.x)/(Math.PI/4))*(Math.PI/4), r=Math.hypot(x1-a.x,y1-a.y); x1=a.x+Math.cos(ang)*r; y1=a.y+Math.sin(ang)*r; }
     else { const m=Math.max(Math.abs(x1-a.x),Math.abs(y1-a.y)); x1=a.x+Math.sign(x1-a.x||1)*m; y1=a.y+Math.sign(y1-a.y||1)*m; } }
   const mats=SYM.mode==='off'?[[1,0,0,1,0,0]]:symMats();
   for(const m of mats){ ctx.save(); ctx.setTransform(...m); ctx.fillStyle=ctx.strokeStyle=S.color; ctx.lineWidth=SHP.w; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.beginPath();
     if(SHP.kind==='line'){ ctx.moveTo(a.x,a.y); ctx.lineTo(x1,y1); ctx.stroke(); }
+    else if(SHP.kind==='circle'){ ctx.arc(a.x,a.y,Math.hypot(x1-a.x,y1-a.y),0,TAU); if(SHP.fill) ctx.fill(); else ctx.stroke(); }
     else { const x=Math.min(a.x,x1), y=Math.min(a.y,y1), w=Math.abs(x1-a.x), h=Math.abs(y1-a.y);
       if(SHP.kind==='rect') ctx.rect(x,y,w,h); else ctx.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,TAU);
       if(SHP.fill) ctx.fill(); else ctx.stroke(); }
@@ -3245,7 +3277,7 @@ function xfCancel(){ if(!xf) return; const g=xf; xf=null; g.cel.getContext('2d')
 function xfQuickMove(e,pt,copy){
   if(xf) xfCommit(); if(!xfBegin(copy)) return; if(!copy) undo[undo.length-1].label='잘라서 이동';
   view.setPointerCapture(e.pointerId); document.body.style.cursor=copy?'copy':'move';
-  const mv=ev=>{ if(!xf) return; const p=pos(ev); xf.tx=p.x-pt.x; xf.ty=p.y-pt.y; xfApply(); };
+  const mv=ev=>{ if(!xf) return; const p=pos(ev); xf.tx=p.x-pt.x; xf.ty=p.y-pt.y; xfSnap(ev); xfApply(); };
   const up=()=>{ view.removeEventListener('pointermove',mv); view.removeEventListener('pointerup',up); view.removeEventListener('pointercancel',up); document.body.style.cursor='';
     if(xf&&!xf.tx&&!xf.ty){ xfCancel(); return; } xfCommit(); };
   view.addEventListener('pointermove',mv); view.addEventListener('pointerup',up); view.addEventListener('pointercancel',up);
@@ -3257,16 +3289,42 @@ function xfDown(e,pt){
   view.setPointerCapture(e.pointerId);
   const s0={tx:xf.tx,ty:xf.ty,sx:xf.sx,sy:xf.sy,rot:xf.rot}, q0=xfLocal(pt.x,pt.y), c0=[xf.cx+xf.tx,xf.cy+xf.ty], a0=Math.atan2(pt.y-c0[1],pt.x-c0[0]);
   const mv=ev=>{ if(!xf) return; const p=pos(ev);
-    if(mode==='move'){ xf.tx=s0.tx+p.x-pt.x; xf.ty=s0.ty+p.y-pt.y; }
+    if(mode==='move'){ xf.tx=s0.tx+p.x-pt.x; xf.ty=s0.ty+p.y-pt.y; xfSnap(ev); }
     else if(mode==='rotate'){ let r=s0.rot+Math.atan2(p.y-c0[1],p.x-c0[0])-a0; view.style.cursor=xfRotCursor(Math.atan2(p.y-c0[1],p.x-c0[0])*180/Math.PI+(S.rot||0)+90); if(ev.shiftKey){ const st=Math.PI/12; r=Math.round(r/st)*st; } xf.rot=r; }
     else if(mode==='sx'||mode==='sy'){ xf.rot=s0.rot; const q=xfLocal(p.x,p.y), i=mode==='sx'?0:1, k=Math.abs(q[i])/Math.max(1,Math.abs(q0[i])); if(i) xf.sy=Math.max(.01,s0.sy*k); else xf.sx=Math.max(.01,s0.sx*k); }
     else { xf.rot=s0.rot; const q=xfLocal(p.x,p.y);
       if(ev.shiftKey){ xf.sx=Math.max(.01,s0.sx*Math.abs(q[0])/Math.max(1,Math.abs(q0[0]))); xf.sy=Math.max(.01,s0.sy*Math.abs(q[1])/Math.max(1,Math.abs(q0[1]))); }
       else { const r=Math.hypot(q[0],q[1])/Math.max(1,Math.hypot(q0[0],q0[1])); xf.sx=Math.max(.01,s0.sx*r); xf.sy=Math.max(.01,s0.sy*r); } }
+    if(mode==='scale'||mode==='sx'||mode==='sy') xfSnapScale(mode,ev); else if(mode==='rotate') xf.snapX=xf.snapY=null;
     xfApply(); };
-  const up=()=>{ view.removeEventListener('pointermove',mv); view.removeEventListener('pointerup',up); view.removeEventListener('pointercancel',up); dirty(); };
+  const up=()=>{ view.removeEventListener('pointermove',mv); view.removeEventListener('pointerup',up); view.removeEventListener('pointercancel',up); if(xf){ xf.snapX=xf.snapY=null; requestRender(); } dirty(); };
   view.addEventListener('pointermove',mv); view.addEventListener('pointerup',up); view.addEventListener('pointercancel',up);
 }
+/* 가이드 스냅: 옮기거나 크기를 바꿀 때 이미지의 끝·중앙이 가운데 십자 가이드 선과 캔버스 가장자리에 붙음. Alt를 누르고 있으면 잠시 끔 */
+const snapOn=ev=>S.snap&&!(ev&&ev.altKey);
+const snapTh=()=>8*screenPx();
+function snapPick(vals,targets){ let best=null; for(const v of vals) for(const t of targets){ const d=t-v; if(Math.abs(d)<=snapTh()&&(!best||Math.abs(d)<Math.abs(best.d))) best={d,t}; } return best; }
+function xfSnap(ev){ xf.snapX=xf.snapY=null; if(!snapOn(ev)) return;
+  const cs=xfCorners(), xs=cs.map(c=>c[0]), ys=cs.map(c=>c[1]);
+  const x0=Math.min(...xs), x1=Math.max(...xs), y0=Math.min(...ys), y1=Math.max(...ys);
+  const bx=snapPick([x0,(x0+x1)/2,x1],[S.W/2,0,S.W]), by=snapPick([y0,(y0+y1)/2,y1],[S.H/2,0,S.H]);
+  if(bx){ xf.tx+=bx.d; xf.snapX=bx.t; } if(by){ xf.ty+=by.d; xf.snapY=by.t; } }
+/* 크기 조절 스냅: 가운데를 기준으로 커지므로, 움직이는 변이 가이드 선·캔버스 가장자리에 닿도록 배율을 맞춤 (회전이 0°·90°·180°·270°일 때) */
+function xfSnapScale(mode,ev){ xf.snapX=xf.snapY=null; if(!snapOn(ev)) return;
+  const q=Math.round(xf.rot/(Math.PI/2)); if(Math.abs(xf.rot-q*Math.PI/2)>1e-3) return; const swap=Math.abs(q)%2===1;
+  const C=[xf.cx+xf.tx,xf.cy+xf.ty];
+  const axis=(i)=>{ /* i=0 화면 가로, 1 세로 → 로컬 축 */ const loc=swap?1-i:i, half=(loc?xf.bh:xf.bw)/2, sc=loc?xf.sy:xf.sx, h=half*Math.abs(sc);
+    const T=i?[S.H/2,0,S.H]:[S.W/2,0,S.W], b=snapPick([C[i]-h,C[i]+h],T); if(!b) return null;
+    const nh=Math.abs(b.t-C[i]); if(nh<1) return null; return {loc,k:nh/h,t:b.t,d:Math.abs(b.d)}; };
+  const ax=mode==='sx'?(swap?1:0):mode==='sy'?(swap?0:1):null;
+  const set=(i,r)=>{ if(!r) return; if(r.loc) xf.sy*=r.k; else xf.sx*=r.k; if(i) xf.snapY=r.t; else xf.snapX=r.t; };
+  if(ax!=null){ set(ax,axis(ax)); return; }
+  const rx=axis(0), ry=axis(1);
+  if(ev&&ev.shiftKey){ set(0,rx); set(1,ry); return; }
+  const r=rx&&ry?(rx.d<=ry.d?[0,rx]:[1,ry]):rx?[0,rx]:ry?[1,ry]:null; if(!r) return;
+  xf.sx*=r[1].k; xf.sy*=r[1].k; if(r[0]) xf.snapY=r[1].t; else xf.snapX=r[1].t; }
+function drawSnapLines(x){ if(xf.snapX==null&&xf.snapY==null) return; const sc=view.offsetWidth/S.W||1; x.save(); x.strokeStyle=guideCol||'#78c8ff'; x.lineWidth=1.5/sc; x.beginPath();
+  if(xf.snapX!=null){ x.moveTo(xf.snapX,0); x.lineTo(xf.snapX,S.H); } if(xf.snapY!=null){ x.moveTo(0,xf.snapY); x.lineTo(S.W,xf.snapY); } x.stroke(); x.restore(); }
 /* 변형 도구 커서: 모서리 핸들=방향 맞춘 양쪽 화살표, 박스 바깥=회전 화살표, 안쪽=이동 */
 function xfHit(pt){ const sc=view.offsetWidth/S.W||1, cs=xfCorners(), c0=[xf.cx+xf.tx,xf.cy+xf.ty], R=S.rot||0, deg=(x,y)=>Math.atan2(y-c0[1],x-c0[0])*180/Math.PI+R;
   const c=cs.find(c=>Math.hypot(pt.x-c[0],pt.y-c[1])<=10/sc); if(c) return {mode:'scale',ang:deg(c[0],c[1])};
