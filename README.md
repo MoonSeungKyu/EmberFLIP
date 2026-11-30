@@ -4,7 +4,7 @@
 
 - **웹버전**: https://zetmasin.github.io/EmberFLIP/
 - **현재 버전**: 데스크톱(윈도우·맥) 1.1.2 · 안드로이드 1.3.0 (versionCode 5), 모두 자동 업데이트
-- **다운로드**: [Releases](https://github.com/ZETMASIN/EmberFLIP/releases/latest)에서 윈도우(`EmberFLIP-win-x64.zip`) · 맥 Apple 칩(`EmberFLIP-mac-arm64.zip`) · 안드로이드(`EmberFLIP-android.apk`)를 받습니다
+- **다운로드**: [Releases](https://github.com/ZETMASIN/EmberFLIP/releases/latest)에서 윈도우(`EmberFLIP-win-x64.zip`) · 맥 Apple 칩(`EmberFLIP-mac-arm64.zip`) · 안드로이드(`EmberFLIP-android.apk`)를 받습니다. 새 버전은 `v1.4.0` 같은 태그를 만들면 GitHub Actions가 빌드해 올립니다 ([빌드·배포](docs/빌드·배포.md))
 - **자매 툴**: [DotFLIP](https://github.com/ZETMASIN/DotFLIP)
 
 데스크톱·안드로이드 앱은 이 저장소 `main` 브랜치 루트의 `index.html`을 받아 자동 업데이트합니다. **`index.html`, `.nojekyll`은 옮기거나 지우지 마세요.**

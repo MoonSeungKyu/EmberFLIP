@@ -1,0 +1,6 @@
+android/work/
+*.jks
+*.keystore
+desktop/index.html
+dist/
+node_modules/

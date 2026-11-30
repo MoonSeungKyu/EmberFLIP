@@ -1,0 +1,34 @@
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('emberDesktop', {
+  save: (name, data) => ipcRenderer.invoke('ember:save', name, data),
+  platform: process.platform
+});
+
+// 앱 안의 메뉴(파일·편집…)를 읽어서 시스템 메뉴 막대용 구조로 보냄. 상태가 바뀌면 다시 보냄
+const menus = () => [...document.querySelectorAll('.menubar .menu')];
+function scan() {
+  const data = menus().map((m, i) => {
+    const top = m.querySelector('.menu-top'), list = m.querySelector('.menu-list');
+    const items = [...(list ? list.children : [])].map((e, j) => {
+      if (e.getAttribute('role') === 'separator') return { sep: true };
+      if (e.tagName !== 'BUTTON' || e.hidden) return null;
+      const sp = e.querySelector(':scope>span'), k = e.querySelector('kbd');
+      return { at: [i, j], label: (sp || e).textContent.trim(), key: k ? k.textContent.trim() : '',
+        check: e.hasAttribute('aria-checked') ? e.getAttribute('aria-checked') === 'true' : null, disabled: !!e.disabled };
+    }).filter(Boolean);
+    return { label: top ? top.textContent.trim() : '', items };
+  });
+  ipcRenderer.send('ember:menu', data);
+}
+let t = 0;
+const later = () => { clearTimeout(t); t = setTimeout(scan, 80); };
+window.addEventListener('DOMContentLoaded', () => {
+  const bar = document.querySelector('.menubar');
+  if (!bar) return;
+  scan();
+  new MutationObserver(later).observe(bar, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-checked', 'disabled', 'hidden'] });
+});
+ipcRenderer.on('ember:menu-click', (_e, at) => {
+  const m = menus()[at[0]], el = m && m.querySelector('.menu-list').children[at[1]];
+  if (el) el.click();
+});

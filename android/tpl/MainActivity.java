@@ -1,0 +1,324 @@
+package __PKG__;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.SharedPreferences;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.util.Base64;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.MimeTypeMap;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.JavascriptInterface;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+
+public class MainActivity extends Activity {
+    static final String HOST = "app.local";
+    static final String APP = "__APP__";
+    static final int REQ_FILE = 11;
+    // 자동 업데이트: 이 주소에서 최신 HTML을 받아 앱 안에 보관 (빈 문자열이면 끔). build.sh가 채움
+    static final String UPDATE_URL = "__URL__";
+    WebView web;
+    ValueCallback<Uri[]> fileCb;
+    long lastBack = 0;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        getWindow().getDecorView().setBackgroundColor(0xFF161618);
+        if (Build.VERSION.SDK_INT >= 28) {
+            // 카메라 구멍(노치) 쪽까지 화면 사용 (LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES = 1)
+            try {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.getClass().getField("layoutInDisplayCutoutMode").setInt(lp, 1);
+                getWindow().setAttributes(lp);
+            } catch (Throwable ignored) {}
+        }
+        web = new WebView(this);
+        web.setBackgroundColor(0xFF161618);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setHapticFeedbackEnabled(false);
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
+        s.setTextZoom(100);
+        s.setUseWideViewPort(false);
+        s.setLoadWithOverviewMode(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setSupportMultipleWindows(false);
+        web.addJavascriptInterface(new Bridge(), "EmberAndroid");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if (!HOST.equals(u.getHost())) return null;
+                String p = u.getPath();
+                if (p == null || p.equals("/") || p.isEmpty()) p = "/index.html";
+                try {
+                    // 받아 둔 최신본이 있으면 그것, 없으면 앱에 든 원본. 주소는 그대로라 저장된 설정·작업 유지
+                    File c = cacheFile();
+                    InputStream in = p.equals("/index.html") && c.exists() ? new FileInputStream(c) : getAssets().open("www" + p);
+                    return new WebResourceResponse(mime(p), p.endsWith(".html") ? "utf-8" : null, in);
+                } catch (Exception e) {
+                    return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
+                }
+            }
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                Uri u = Uri.parse(url);
+                if (HOST.equals(u.getHost())) return false;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) {}
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                // 이미지만 받는 칸이면 이미지 고르기 화면, 프로젝트(.efl/.json)는 모든 파일
+                ArrayList<String> mimes = new ArrayList<>();
+                boolean onlyMime = true;
+                String[] acc = p.getAcceptTypes();
+                if (acc != null) for (String a : acc) for (String t : a.split(",")) {
+                    t = t.trim(); if (t.isEmpty()) continue;
+                    if (t.contains("/") && t.startsWith("image")) mimes.add(t); else onlyMime = false;
+                }
+                if (onlyMime && !mimes.isEmpty()) i.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toArray(new String[0]));
+                if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try { startActivityForResult(i, REQ_FILE); }
+                catch (Exception e) { fileCb = null; cb.onReceiveValue(null); return false; }
+                return true;
+            }
+        });
+        setContentView(web);
+        hideBars();
+        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+        if (b != null) web.restoreState(b);
+        if (web.getUrl() == null) web.loadUrl("https://" + HOST + "/index.html");
+        checkUpdate();
+    }
+
+    // ---- 자동 업데이트 ----
+    File cacheFile() { return new File(getFilesDir(), "web/index.html"); }
+
+    static String sha(byte[] b) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(b);
+            StringBuilder sb = new StringBuilder();
+            for (byte x : d) sb.append(String.format("%02x", x));
+            return sb.toString();
+        } catch (Exception e) { return ""; }
+    }
+
+    static byte[] readAll(InputStream in) throws Exception {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        byte[] buf = new byte[65536]; int n;
+        while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+        in.close();
+        return o.toByteArray();
+    }
+
+    void checkUpdate() {
+        // 앱을 새로 설치(업데이트)했으면 옛 사본은 버리고 앱 원본부터
+        try {
+            int vc = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            SharedPreferences sp = getSharedPreferences("update", MODE_PRIVATE);
+            if (sp.getInt("vc", -1) != vc) { cacheFile().delete(); sp.edit().putInt("vc", vc).apply(); }
+        } catch (Exception ignored) {}
+        if (UPDATE_URL.isEmpty() || UPDATE_URL.startsWith("__")) return;
+        new Thread(new Runnable() { public void run() {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(UPDATE_URL + (UPDATE_URL.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis()).openConnection();
+                c.setConnectTimeout(8000); c.setReadTimeout(20000); c.setUseCaches(false);
+                if (c.getResponseCode() != 200) return;
+                String html = new String(readAll(c.getInputStream()), "UTF-8");
+                // 진짜 툴 HTML인지, 끝까지 받았는지 확인
+                String tail = html.substring(Math.max(0, html.length() - 200)).trim();
+                if (html.length() < 50000 || !html.contains("<title>" + APP) || !html.contains("class=\"menubar\"")
+                        || !(tail.endsWith("</script>") || tail.endsWith("</html>"))) return;
+                // 원본과 똑같이 안드로이드용 심(shim)을 <title> 앞에 끼움
+                String shim = new String(readAll(getAssets().open("shim.html")), "UTF-8");
+                int i = html.indexOf("<title>");
+                byte[] out = (html.substring(0, i) + shim + html.substring(i)).getBytes("UTF-8");
+                File f = cacheFile();
+                byte[] cur = f.exists() ? readAll(new FileInputStream(f)) : readAll(getAssets().open("www/index.html"));
+                if (sha(out).equals(sha(cur))) return;
+                f.getParentFile().mkdirs();
+                File tmp = new File(f.getPath() + ".tmp");
+                FileOutputStream fo = new FileOutputStream(tmp); fo.write(out); fo.close();
+                if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
+                runOnUiThread(new Runnable() { public void run() { askReload(); } });
+            } catch (Exception ignored) {}
+        } }).start();
+    }
+
+    void askReload() {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this)
+            .setTitle(APP + " 새 버전을 받았어요")
+            .setMessage("지금 적용하면 화면을 다시 불러와요. 저장하지 않은 작업이 있으면 먼저 저장한 뒤 적용하세요.")
+            .setPositiveButton("지금 적용", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { web.loadUrl("https://" + HOST + "/index.html"); } })
+            .setNegativeButton("다음에 실행할 때", null)
+            .show();
+    }
+
+    static String mime(String p) {
+        String ext = p.substring(p.lastIndexOf('.') + 1).toLowerCase();
+        if (ext.equals("html")) return "text/html";
+        if (ext.equals("js")) return "application/javascript";
+        if (ext.equals("css")) return "text/css";
+        if (ext.equals("efl")) return "application/octet-stream";
+        if (ext.equals("psd")) return "image/vnd.adobe.photoshop";
+        String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+        return m != null ? m : "application/octet-stream";
+    }
+
+    void hideBars() {
+        web.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideBars(); }
+    @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
+    @Override protected void onPause() { super.onPause(); web.onPause(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); hideBars(); }
+
+    @Override
+    public void onBackPressed() {
+        long now = System.currentTimeMillis();
+        if (now - lastBack < 2000) { super.onBackPressed(); return; }
+        lastBack = now;
+        Toast.makeText(this, "한 번 더 누르면 " + APP + "을(를) 닫아요", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req != REQ_FILE || fileCb == null) { super.onActivityResult(req, res, data); return; }
+        Uri[] out = null;
+        if (res == RESULT_OK && data != null) {
+            if (data.getClipData() != null) {
+                int n = data.getClipData().getItemCount();
+                out = new Uri[n];
+                for (int k = 0; k < n; k++) out[k] = data.getClipData().getItemAt(k).getUri();
+            } else if (data.getData() != null) out = new Uri[]{data.getData()};
+        }
+        fileCb.onReceiveValue(out);
+        fileCb = null;
+    }
+
+    // 저장: 다운로드/<앱 이름> 폴더에 바로 저장. JS에서 base64 조각으로 나눠 보냄
+    class Bridge {
+        OutputStream os; Uri pending; File file; String curName;
+        long lastToast = 0;
+
+        @JavascriptInterface
+        public synchronized String begin(String name) {
+            abort();
+            curName = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put("_display_name", curName);
+                    v.put("mime_type", mime(curName));
+                    v.put("relative_path", Environment.DIRECTORY_DOWNLOADS + "/" + APP + "/");
+                    v.put("is_pending", 1);
+                    pending = getContentResolver().insert(Uri.parse("content://media/external/downloads"), v);
+                    if (pending == null) return "fail";
+                    os = getContentResolver().openOutputStream(pending);
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), APP);
+                    dir.mkdirs();
+                    file = new File(dir, curName);
+                    String base = curName, ext = "";
+                    int dot = curName.lastIndexOf('.');
+                    if (dot > 0) { base = curName.substring(0, dot); ext = curName.substring(dot); }
+                    for (int k = 1; file.exists(); k++) file = new File(dir, base + " (" + k + ")" + ext);
+                    os = new FileOutputStream(file);
+                }
+                return os != null ? "ok" : "fail";
+            } catch (Exception e) { abort(); return "fail"; }
+        }
+
+        @JavascriptInterface
+        public synchronized String append(String b64) {
+            if (os == null) return "fail";
+            try { os.write(Base64.decode(b64, Base64.DEFAULT)); return "ok"; }
+            catch (Exception e) { abort(); return "fail"; }
+        }
+
+        @JavascriptInterface
+        public synchronized String end() {
+            if (os == null) return "fail";
+            try {
+                os.close(); os = null;
+                if (pending != null) {
+                    ContentValues v = new ContentValues();
+                    v.put("is_pending", 0);
+                    getContentResolver().update(pending, v, null, null);
+                    pending = null;
+                } else if (file != null) {
+                    MediaScannerConnection.scanFile(MainActivity.this, new String[]{file.getAbsolutePath()}, null, null);
+                    file = null;
+                }
+                long now = System.currentTimeMillis();
+                if (now - lastToast > 4000) {
+                    runOnUiThread(new Runnable() { public void run() { Toast.makeText(MainActivity.this, "다운로드 › " + APP + " 폴더에 저장했어요", Toast.LENGTH_SHORT).show(); } });
+                }
+                lastToast = now;
+                return "ok";
+            } catch (Exception e) { abort(); return "fail"; }
+        }
+
+        void abort() {
+            try { if (os != null) os.close(); } catch (Exception ignored) {}
+            os = null;
+            if (pending != null) { try { getContentResolver().delete(pending, null, null); } catch (Exception ignored) {} pending = null; }
+            if (file != null) { file.delete(); file = null; }
+        }
+    }
+}

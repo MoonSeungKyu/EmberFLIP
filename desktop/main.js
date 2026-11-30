@@ -1,0 +1,99 @@
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const updater = require('./updater');
+
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+const NATIVE_MENU = process.platform === 'darwin' || process.env.EMBER_NATIVE_MENU === '1';
+
+// 시스템 메뉴 막대(macOS 화면 맨 위): 앱 안의 메뉴 구조를 그대로 옮기고, 누르면 앱 안의 같은 항목을 실행
+const KEYMAP = { Ctrl: 'CmdOrCtrl', Del: 'Delete', '↑': 'Up', '↓': 'Down', '←': 'Left', '→': 'Right', Esc: 'Escape' };
+function accel(k) {
+  if (!k) return undefined;
+  const parts = k === '+' ? ['Plus'] : k.split('+').map(p => KEYMAP[p] || p);
+  const ok = parts.every(p => /^(CmdOrCtrl|Alt|Shift|Delete|Up|Down|Left|Right|Escape|Enter|Home|End|Space|Tab|Plus|F\d{1,2}|[A-Za-z0-9]|[\[\];,.=\-\/`'\\])$/.test(p));
+  return ok ? parts.join('+') : undefined;
+}
+ipcMain.on('ember:menu', (e, data) => {
+  if (!NATIVE_MENU || !Array.isArray(data)) return;
+  const send = at => () => e.sender.send('ember:menu-click', at);
+  const tpl = [{ role: 'appMenu' }, ...data.map(m => ({ label: m.label, submenu: m.items.map(it => it.sep ? { type: 'separator' } : {
+    label: it.label, enabled: !it.disabled, click: send(it.at),
+    ...(it.check === null ? {} : { type: 'checkbox', checked: it.check }),
+    ...(accel(it.key) ? { accelerator: accel(it.key), registerAccelerator: false } : {})
+  }) }))];
+  try { Menu.setApplicationMenu(Menu.buildFromTemplate(tpl)); } catch (err) { console.error(err); }
+});
+let win = null;
+const WIN_BAR_H = 32, WIN_BTN_W = 140; // Windows 창 버튼 줄 높이, 버튼 3개 폭(약 46px×3)
+let lastDir = null, lastSave = 0;
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1600, height: 1000, minWidth: 900, minHeight: 600,
+    title: 'EmberFLIP', backgroundColor: '#161618', show: false,
+    // 창·작업 표시줄 아이콘 (Windows/Linux). 실행 파일 아이콘은 패키징 시 --icon=build/icon(.ico/.icns)
+    icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+    autoHideMenuBar: true,
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 11 } } : {}),
+    // Windows: 시스템 제목 표시줄을 없애고 최소화·최대화·닫기 버튼을 앱 메뉴 줄 오른쪽에 겹침
+    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#232326', symbolColor: '#d0d0d0', height: WIN_BAR_H } } : {}),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, spellcheck: false }
+  });
+  win.once('ready-to-show', () => { win.maximize(); win.show(); });
+  updater.attach(win, 'EmberFLIP'); // 웹에서 받은 최신본(없으면 앱 원본)을 열고, 새 버전 확인
+  // macOS: 시스템 제목 표시줄 없이 신호등 버튼을 메뉴 줄 왼쪽에 겹침. 메뉴 줄 빈 곳을 끌면 창 이동
+  if (NATIVE_MENU) {
+    // 메뉴는 시스템 메뉴 막대로 옮겼으니 앱 안의 메뉴 줄은 숨기고, 도구 옵션 바를 맨 위로
+    const css = `.app>header>.brand,.app>header>.menubar,.app>header>.brand-sub{display:none!important}
+.app>header{padding-top:0!important}
+.app>header .optbar{margin-top:0!important;border-top:0!important;padding-left:80px!important;-webkit-app-region:drag}
+.app>header .optbar *{-webkit-app-region:no-drag}`;
+    let key = null;
+    const on = async () => { if (!key) key = await win.webContents.insertCSS(css); };
+    const off = async () => { if (key) { await win.webContents.removeInsertedCSS(key); key = null; } };
+    win.webContents.on('did-finish-load', () => { key = null; if (!win.isFullScreen()) on(); });
+    win.on('enter-full-screen', off);
+    win.on('leave-full-screen', on);
+  }
+  // Windows: 메뉴 줄 높이를 창 버튼 높이에 맞추고, 오른쪽은 버튼 자리만큼 비우고, 메뉴 줄 빈 곳을 끌면 창 이동
+  if (process.platform === 'win32') {
+    const css = `.app>header{position:relative;padding-top:0!important}
+.app>header::before{content:'';position:absolute;left:0;right:0;top:0;height:${WIN_BAR_H}px;-webkit-app-region:drag}
+.app>header>.brand,.app>header>.menubar,.app>header>.brand-sub{position:relative;height:${WIN_BAR_H}px;display:flex;align-items:center}
+.app>header>.brand-sub{margin-right:${WIN_BTN_W}px}
+.app>header button,.app>header .menu-list,.app>header .optbar{-webkit-app-region:no-drag}
+.app>header .optbar{margin-top:0!important}`;
+    win.webContents.on('did-finish-load', () => { win.webContents.insertCSS(css).catch(() => {}); });
+  }
+  // 외부 링크는 기본 브라우저로, 새 창은 열지 않음
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); } });
+  // 디버그: F12 개발자 도구
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.key === 'F12') { win.webContents.toggleDevTools(); e.preventDefault(); }
+  });
+  // 혹시 일반 다운로드가 생기면 저장 위치를 묻기
+  win.webContents.session.on('will-download', (e, item) => {
+    item.setSaveDialogOptions({ defaultPath: path.join(lastDir || app.getPath('documents'), item.getFilename()) });
+  });
+}
+
+// 저장: 처음엔 위치를 묻고, 3초 안에 이어지는 저장(PNG 시퀀스 등)은 같은 폴더에 바로 저장
+ipcMain.handle('ember:save', async (_e, name, data) => {
+  const safe = String(name).replace(/[\\/:*?"<>|]/g, '_');
+  let target;
+  if (lastDir && Date.now() - lastSave < 3000) target = path.join(lastDir, safe);
+  else {
+    const ext = path.extname(safe).slice(1) || '*';
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(lastDir || app.getPath('documents'), safe), filters: [{ name: ext.toUpperCase(), extensions: [ext] }, { name: '모든 파일', extensions: ['*'] }] });
+    if (r.canceled || !r.filePath) return 'cancel';
+    target = r.filePath;
+  }
+  try { await fs.promises.writeFile(target, Buffer.from(data)); lastDir = path.dirname(target); lastSave = Date.now(); return 'ok'; }
+  catch (err) { return 'fail'; }
+});
+
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.whenReady().then(() => { Menu.setApplicationMenu(NATIVE_MENU?Menu.buildFromTemplate([{role:'appMenu'}]):null); createWindow(); });
+app.on('window-all-closed', () => app.quit());
