@@ -24,6 +24,8 @@ ipcMain.on('ember:menu', (e, data) => {
   }) }))];
   try { Menu.setApplicationMenu(Menu.buildFromTemplate(tpl)); } catch (err) { console.error(err); }
 });
+// 앱 본체 버전 (package.json version = 릴리스 태그). 도움말 메뉴에 표시
+ipcMain.on('ember:version', e => { e.returnValue = app.getVersion(); });
 let win = null;
 const WIN_BAR_H = 32, WIN_BTN_W = 140; // Windows 창 버튼 줄 높이, 버튼 3개 폭(약 46px×3)
 let lastDir = null, lastSave = 0;

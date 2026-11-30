@@ -257,6 +257,12 @@ public class MainActivity extends Activity {
         long lastToast = 0;
 
         @JavascriptInterface
+        public String version() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+            catch (Exception e) { return ""; }
+        }
+
+        @JavascriptInterface
         public synchronized String begin(String name) {
             abort();
             curName = name.replaceAll("[\\\\/:*?\"<>|]", "_");

@@ -1,4 +1,5 @@
 # 버전 태그(v1.4.0 등)를 push하면 윈도우·맥(Apple 칩)·안드로이드 앱을 빌드해 GitHub Releases에 올린다.
+# 버전 번호는 index.html 의 <meta name="app-version"> 한 곳에서 관리하고, 태그는 그 값과 같아야 한다 (다르면 실패).
 # PR에서 desktop/·android/·이 파일이 바뀌면 빌드만 해 본다 (릴리스는 만들지 않음, 결과는 Actions 탭 Artifacts).
 # 필요한 Secrets: ANDROID_KEYSTORE_BASE64 (release.jks를 base64로), ANDROID_KEYSTORE_PASSWORD
 name: Release
@@ -30,8 +31,14 @@ jobs:
       - id: v
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="$(node -p "require('./desktop/package.json').version")"; fi
-          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::태그는 v1.4.0 처럼 v + 숫자.숫자.숫자 여야 합니다 (받은 값: $V)"; exit 1; }
+          # 버전은 index.html 의 <meta name="app-version"> 한 곳에서 관리. 태그는 이 값과 같아야 함
+          H="$(sed -n 's/.*<meta name="app-version" content="\([0-9.]*\)".*/\1/p' index.html | head -1)"
+          [[ "$H" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::index.html 에 <meta name=\"app-version\" content=\"1.4.0\"> 형식의 버전이 없습니다 (받은 값: $H)"; exit 1; }
+          V="$H"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            T="${GITHUB_REF_NAME#v}"
+            [[ "$T" == "$H" ]] || { echo "::error::태그 v$T 와 index.html 버전 $H 이 다릅니다. index.html 의 app-version 을 $T 로 올려 main 에 push한 뒤 그 커밋에 태그를 거세요."; exit 1; }
+          fi
           echo "ver=$V" >> "$GITHUB_OUTPUT"; echo "버전 $V"
 
   desktop:

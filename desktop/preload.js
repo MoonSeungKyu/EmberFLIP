@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('emberDesktop', {
   save: (name, data) => ipcRenderer.invoke('ember:save', name, data),
+  appVersion: (() => { try { return ipcRenderer.sendSync('ember:version'); } catch (_) { return ''; } })(),
   platform: process.platform
 });
 
