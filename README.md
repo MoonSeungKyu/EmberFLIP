@@ -3,8 +3,8 @@
 게임 이펙트 시퀀스(플립북)를 그리고 스프라이트 시트·PNG 시퀀스·PSD로 내보내는 드로잉 툴.
 
 - **웹버전**: https://moonseungkyu.github.io/EmberFLIP/
-- **현재 버전**: 데스크톱 1.1.0 (자동 업데이트) · 안드로이드 1.2.1 설치됨, 1.3.0 (자동 업데이트) 준비됨
-- **다운로드**: 앱 파일은 Claude 프로젝트 폴더 `fx-flipbook/desktop/`, `fx-flipbook/android/`에 있습니다 (저장소에는 올리지 않음)
+- **현재 버전**: 윈도우 1.1.1 · 맥 1.1.0 · 안드로이드 1.2.1 설치됨, 1.3.0 (자동 업데이트) 준비됨
+- **다운로드**: [Releases](https://github.com/MoonSeungKyu/EmberFLIP/releases/latest)에서 윈도우(`EmberFLIP-win-x64.zip`) · 맥 Apple 칩(`EmberFLIP-mac-arm64.zip`) · 안드로이드(`EmberFLIP-android.apk`)를 받습니다
 - **자매 툴**: [DotFLIP](https://github.com/moonseungkyu/dotflip)
 
 데스크톱·안드로이드 앱은 이 저장소 `main` 브랜치 루트의 `index.html`을 받아 자동 업데이트합니다. **`index.html`, `.nojekyll`은 옮기거나 지우지 마세요.**
