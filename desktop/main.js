@@ -47,7 +47,7 @@ function createWindow() {
   // macOS: 시스템 제목 표시줄 없이 신호등 버튼을 메뉴 줄 왼쪽에 겹침. 메뉴 줄 빈 곳을 끌면 창 이동
   if (NATIVE_MENU) {
     // 메뉴는 시스템 메뉴 막대로 옮겼으니 앱 안의 메뉴 줄은 숨기고, 도구 옵션 바를 맨 위로
-    const css = `.app>header>.brand,.app>header>.menubar,.app>header>.brand-sub{display:none!important}
+    const css = `.app>header>.brand,.app>header>.menubar{display:none!important}
 .app>header{padding-top:0!important}
 .app>header .optbar{margin-top:0!important;border-top:0!important;padding-left:80px!important;-webkit-app-region:drag}
 .app>header .optbar *{-webkit-app-region:no-drag}`;
@@ -62,8 +62,8 @@ function createWindow() {
   if (process.platform === 'win32') {
     const css = `.app>header{position:relative;padding-top:0!important}
 .app>header::before{content:'';position:absolute;left:0;right:0;top:0;height:${WIN_BAR_H}px;-webkit-app-region:drag}
-.app>header>.brand,.app>header>.menubar,.app>header>.brand-sub{position:relative;height:${WIN_BAR_H}px;display:flex;align-items:center}
-.app>header>.brand-sub{margin-right:${WIN_BTN_W}px}
+.app>header>.brand,.app>header>.menubar{position:relative;height:${WIN_BAR_H}px;display:flex;align-items:center}
+.app>header>.menubar{margin-right:${WIN_BTN_W}px}
 .app>header button,.app>header .menu-list,.app>header .optbar{-webkit-app-region:no-drag}
 .app>header .optbar{margin-top:0!important}`;
     win.webContents.on('did-finish-load', () => { win.webContents.insertCSS(css).catch(() => {}); });
