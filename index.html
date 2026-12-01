@@ -793,6 +793,9 @@ body.touch .optbar select,body.touch .optbar input[type=number]{min-height:30px}
 #marqBtn .mq-e{display:none} #marqBtn.ell .mq-e{display:inline} #marqBtn.ell .mq-r{display:none}
 #brushCur{position:fixed;pointer-events:none;z-index:900;left:0;top:0}
 #view.bc-on{cursor:none!important}
+/* 스포이드 커서(포토샵식): 스포이드 도구, 또는 칠하는 도구에서 Alt를 누르고 있는 동안. 끝(왼쪽 아래)이 찍는 점 */
+:root{--pick-cur:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cg fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 21l1.3-4.3 9-9 3 3-9 9z M13.3 7.7l2-2a2.1 2.1 0 0 1 3 3l-2 2 M12.3 6.7l5 5' stroke='%23000' stroke-width='3.4'/%3E%3Cpath d='M3 21l1.3-4.3 9-9 3 3-9 9z' fill='%23fff' stroke='%23fff' stroke-width='1.2'/%3E%3Cpath d='M13.3 7.7l2-2a2.1 2.1 0 0 1 3 3l-2 2z' fill='%23fff' stroke='%23fff' stroke-width='1.2'/%3E%3Cpath d='M12.3 6.7l5 5' stroke='%23fff' stroke-width='1.6'/%3E%3C/g%3E%3C/svg%3E") 3 21, copy}
+#view.pick-cur,.stage.altpick #view{cursor:var(--pick-cur)!important}
 .menu-list{max-height:calc(100vh - 60px);overflow-y:auto}
 /* 창: 직각 모서리, 간격 없이 붙임 (경계선 1px, 잡는 영역은 넓게) */
 .dk-g{border-radius:0;box-shadow:none}
@@ -2439,6 +2442,15 @@ const CLIP_SVG='<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2.5h5.5v
 function clipMark(){ const s=document.createElement('span'); s.className='clipar'; s.innerHTML=CLIP_SVG; s.title='클리핑 마스크: 아래 레이어의 칠한 곳에만 보여요 (Ctrl+Alt+G로 해제)'; return s; }
 addEventListener('keydown',e=>{ if(e.key==='Alt') document.body.classList.add('altk'); });
 addEventListener('keyup',e=>{ if(e.key==='Alt') document.body.classList.remove('altk'); });
+// Alt를 누르고 있는 동안 칠하는 도구(브러시·지우개·문지르기·페인트 통·그라디언트·도형)의 커서를 스포이드로 (포토샵식). 떼면 원래 커서로
+var altHeld=false;
+const ALT_PICK_NO=new Set(['picker','marquee','lasso','move','hand','rotate']);
+function altPickOn(){ return altHeld&&!ALT_PICK_NO.has(S.tool)&&!navMode()&&!xf; }
+function syncAltPick(alt){ if(alt!=null){ if(alt===altHeld) return; altHeld=alt; } const st=$('stage'); if(st) st.classList.toggle('altpick',altPickOn()); if(typeof bcMove==='function') try{ bcMove(); }catch(_){} }
+addEventListener('keydown',e=>{ if(e.key==='Alt') syncAltPick(true); });
+addEventListener('keyup',e=>{ if(e.key==='Alt') syncAltPick(false); });
+addEventListener('blur',()=>syncAltPick(false));
+addEventListener('pointermove',e=>{ if(e.pointerType==='mouse'&&e.altKey!==altHeld) syncAltPick(e.altKey); },true); // 창 밖에서 Alt를 떼거나 누른 경우 맞추기
 addEventListener('blur',()=>document.body.classList.remove('altk'));
 function dupLayer(){ if(S.selF!=null) return dupFolder(S.selF); structural(()=>{ const s=L(); const l=newLayer(s.name+' 복사'); Object.assign(l,{visible:s.visible,opacity:s.opacity,blend:s.blend,clip:!!s.clip,folder:s.folder,effects:JSON.parse(JSON.stringify(s.effects))}); l.cels=s.cels.map(c=>{ if(!isCel(c)) return c; const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; }); fxChanged(l); S.folders.forEach(E=>{ if(E.at===s.id&&fEmpty(E)) E.at=l.id; }); S.layers.splice(S.layer+1,0,l); S.layer++; }); }
 function delLayer(){ if(S.selF!=null) return delFolder(S.selF); if(S.layers.length<=1) return; structural(()=>{ keepEmpties([L()]); S.layers.splice(S.layer,1); S.layer=Math.max(0,S.layer-1); }); }
@@ -3351,7 +3363,7 @@ function tbsUse(slot){ if(!slot||slot===tbsCur) return; if(tbsCur) TBS[tbsCur]=t
   if(v){ tbsLoading=true; [['size','size',1],['opacity','opacity',100],['hardness','hardness',100]].forEach(([id,k,m])=>{ if(v[k]!=null&&$(id)){ $(id).value=Math.round(v[k]*m); $(id).dispatchEvent(new Event('input')); } }); tbsLoading=false; }
   else TBS[slot]=tbsGrab(); tbsSave(); }
 ['size','opacity','hardness'].forEach(id=>$(id)&&$(id).addEventListener('input',()=>{ if(tbsCur&&!tbsLoading){ TBS[tbsCur]=tbsGrab(); tbsSave(); } }));
-function setTool(t){ if(xf&&t!=='move') xfCommit(); S.tool=t; document.querySelectorAll('.tool[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t)); view.style.cursor=t==='picker'?'copy':t==='move'?'move':'crosshair'; $('lassoMenu').hidden=true; syncNavCursor(); tbsUse(toolSlot(t)); buildOptBar(); }
+function setTool(t){ if(xf&&t!=='move') xfCommit(); S.tool=t; document.querySelectorAll('.tool[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t)); view.style.cursor=t==='move'?'move':'crosshair'; view.classList.toggle('pick-cur',t==='picker'); $('lassoMenu').hidden=true; syncNavCursor(); syncAltPick(); tbsUse(toolSlot(t)); buildOptBar(); }
 tbsUse(toolSlot(S.tool)||'brush');
 document.querySelectorAll('.tool[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 /* 라쏘 종류 메뉴 (길게 누르기 / 우클릭) */
@@ -3981,7 +3993,7 @@ function clipPaste(){
 /* ================= 브러시 커서 (팁 모양 · 크기 외곽선) ================= */
 const bcur=document.createElement('canvas'); bcur.id='brushCur'; bcur.setAttribute('aria-hidden','true'); bcur.hidden=true; document.body.append(bcur);
 var bcKey='', bcLast=null;
-const bcTool=()=>(S.tool==='brush'||S.tool==='eraser'||S.tool==='smudge')&&!navMode()&&!xf;
+const bcTool=()=>(S.tool==='brush'||S.tool==='eraser'||S.tool==='smudge')&&!navMode()&&!xf&&!altPickOn();
 function bcDraw(){
   const b=S.brush, sc=view.offsetWidth/S.W||1, d=Math.max(1,b.size*sc), key=[b.shape,b.hardness,b.angle,b.round,customVer,Math.round(d*4),S.rot||0].join('|');
   if(key===bcKey) return d; bcKey=key;
