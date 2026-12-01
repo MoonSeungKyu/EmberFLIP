@@ -68,8 +68,26 @@ function createWindow() {
 .app>header .optbar{margin-top:0!important}`;
     win.webContents.on('did-finish-load', () => { win.webContents.insertCSS(css).catch(() => {}); });
   }
-  // 외부 링크는 기본 브라우저로, 새 창은 열지 않음
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  // 패널을 앱 밖 별도 창으로 꺼내기(창 이름 efp_…): 허용. 외부 링크는 기본 브라우저로, 그 밖의 새 창은 열지 않음
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if ((url === 'about:blank' || url === '') && /^efp_/.test(frameName || '')) {
+      return { action: 'allow', overrideBrowserWindowOptions: {
+        backgroundColor: '#1e1e20', autoHideMenuBar: true, minWidth: 110, minHeight: 120, fullscreenable: false,
+        icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+        // Windows: 앱 창보다 항상 위에(포토샵 떠 있는 패널처럼). macOS는 부모를 두면 앱 창과 같이 움직여서 두지 않음
+        ...(process.platform === 'win32' ? { parent: win } : {})
+      } };
+    }
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  // 꺼낸 패널 창: 메뉴 줄 없음, F12 개발자 도구
+  win.webContents.on('did-create-window', child => {
+    child.setMenu(null);
+    child.webContents.on('before-input-event', (e, input) => {
+      if (input.type === 'keyDown' && input.key === 'F12') { child.webContents.toggleDevTools(); e.preventDefault(); }
+    });
+  });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); } });
   // 디버그: F12 개발자 도구
   win.webContents.on('before-input-event', (e, input) => {
