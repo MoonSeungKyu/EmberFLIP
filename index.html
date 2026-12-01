@@ -2295,7 +2295,7 @@ function moveBlock(l,f,tf,copy){
   while(l.cels.length<S.N) l.cels.push(null);
   return pos;
 }
-/* 빈 프레임(빈 셀 구간)에 놓기: 정확히 놓은 프레임에 둠. 빈 구간을 그만큼 채우고, 모자라면 뒤 셀을 그만큼만 밂 */
+/* 빈 프레임에 놓기: 빈 프레임은 셀이 아니라 빈 공간. 놓은 프레임에 정확히 두고, 다른 셀은 움직이지 않음 */
 function placeInGap(l,f,tf,copy){
   const e=spanEnd(l,f), d=e-f;
   const items=l.cels.slice(f,e).map(c=>{ if(copy&&isCel(c)){ const n=newCel(); n.getContext('2d').drawImage(c,0,0); return n; } return c; });
@@ -2303,10 +2303,7 @@ function placeInGap(l,f,tf,copy){
   let ge=tf+1; while(ge<S.N&&(l.cels[ge]==null||l.cels[ge]==='X')) ge++;
   const fit=Math.min(d,ge-tf);
   for(let i=0;i<fit;i++) l.cels[tf+i]=items[i];
-  if(d<ge-tf) l.cels[tf+d]='X';                              // 남은 빈 구간은 계속 비워 둠
-  else if(d>fit){ l.cels.splice(ge,0,...items.slice(fit));
-    const tail=l.cels.slice(S.N); if(tail.some(c=>c!=null)){ S.N=l.cels.length; S.layers.forEach(o=>{ if(o!==l) padLayer(o,S.N); }); } else l.cels.length=S.N; }
-  while(l.cels.length<S.N) l.cels.push(null);
+  if(d<ge-tf) l.cels[tf+d]='X';                              // 남은 빈 구간은 계속 비워 둠 (빈 칸 길이가 모자라면 셀 길이를 빈 칸만큼 줄임, 다른 셀은 안 밂)
   for(let i=S.N-1;i>0;i--) if(l.cels[i]==='X'&&resolveIdx(l,i-1)<0) l.cels[i]=null;   // 겹친 빈 표시 정리
   return tf;
 }
