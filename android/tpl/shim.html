@@ -11,4 +11,7 @@ async function at(ref,n,d,ask){var u=ref||'';if(!u&&ask){u=await pick(n);if(!u)r
  if(await one(n,d,u)!=='ok')return{status:'fail'};var s=String(A.lastSaved());return{status:'ok',path:s,name:String(A.nameOf(s))||n};}
 window.emberDesktop={platform:'android',appVersion:A.version?String(A.version()):'',save:function(n,d){var p=q.then(function(){return one(n,d)});q=p.catch(function(){});return p;},
  saveAt:function(r,n,d,ask){var p=q.then(function(){return at(r,n,d,ask)});q=p.catch(function(){});return p;},opened:function(){return String(A.opened())}};
+if(A.checkUpdate){var W=[];window.__emberUpd=function(r){var w=W;W=[];w.forEach(function(f){f(r||{});});};
+ window.emberDesktop.checkUpdate=function(){return new Promise(function(res){W.push(res);if(W.length===1&&A.checkUpdate()!=='ok')window.__emberUpd({error:'fail'});});};
+ window.emberDesktop.applyUpdate=function(){A.applyUpdate();return Promise.resolve(true);};}
 })();</script>
