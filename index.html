@@ -1578,6 +1578,7 @@ function render(){
   if(xf) drawSnapLines(vctx); drawXf();
   if(sel.has&&!xf) drawAnts(vctx);
   if(lassoPts) drawLassoPath(vctx);
+  if(drawing&&crv) drawSmoothLine(vctx);
   if(gLine) drawGLine(vctx);
   /* 가운데 십자 가이드는 #guideOv(CSS 1px 선)로 표시 */
   $('chipFrame').textContent=S.cur+1; $('chipTotal').textContent=S.N; syncTransport(S.cur); $('chipLayer').textContent=curT().name;
@@ -1791,6 +1792,39 @@ function startSmudge(e,pt){
 }
 /* ================= 포인터 ================= */
 let last=null, st={rem:0}, celUndoPushed=false;
+/* 선 매끄럽게: 입력 점들을 캐트멀롬 곡선(구심형)으로 잇고, 포토샵식 '보정'(줄 당기기)으로 손떨림을 거름 */
+var SMOOTH=10; // 저장값은 loadLS 정의 뒤에서 읽음
+let crv=null; // {pts:[최근 점 4개까지], lazy:줄 끝 점, raw:실제 커서 점}
+const lerpPt=(a,b,t)=>({x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t, p:a.p+(b.p-a.p)*t});
+function crvSeg(ctx,P0,P1,P2,P3,st){ // P1→P2 구간을 3차 베지어로 바꿔 잘게 나눠 찍기
+  const L=Math.hypot(P2.x-P1.x,P2.y-P1.y); if(L===0) return;
+  const d1=Math.sqrt(Math.hypot(P1.x-P0.x,P1.y-P0.y)), d2=Math.sqrt(L), d3=Math.sqrt(Math.hypot(P3.x-P2.x,P3.y-P2.y));
+  const B1=d1>1e-6?{x:(d1*d1*P2.x-d2*d2*P0.x+(2*d1*d1+3*d1*d2+d2*d2)*P1.x)/(3*d1*(d1+d2)), y:(d1*d1*P2.y-d2*d2*P0.y+(2*d1*d1+3*d1*d2+d2*d2)*P1.y)/(3*d1*(d1+d2))}:P1;
+  const B2=d3>1e-6?{x:(d3*d3*P1.x-d2*d2*P3.x+(2*d3*d3+3*d3*d2+d2*d2)*P2.x)/(3*d3*(d3+d2)), y:(d3*d3*P1.y-d2*d2*P3.y+(2*d3*d3+3*d3*d2+d2*d2)*P2.y)/(3*d3*(d3+d2))}:P2;
+  const n=Math.max(1,Math.min(256,Math.ceil(L/1.5))); let a=P1;
+  for(let i=1;i<=n;i++){ const t=i/n, u=1-t, w0=u*u*u, w1=3*u*u*t, w2=3*u*t*t, w3=t*t*t;
+    const b={x:w0*P1.x+w1*B1.x+w2*B2.x+w3*P2.x, y:w0*P1.y+w1*B1.y+w2*B2.y+w3*P2.y, p:P1.p+(P2.p-P1.p)*t};
+    strokeSeg(ctx,a,b,st); a=b; }
+}
+function crvPush(ctx,q){ const P=crv.pts, l=P[P.length-1];
+  if(Math.hypot(q.x-l.x,q.y-l.y)<.35*screenPx()){ l.p=Math.max(l.p,q.p); return; } // 너무 가까운 점은 합침 (곡선 흔들림 방지)
+  P.push(q); if(P.length>4) P.shift();
+  if(P.length===3) crvSeg(ctx,P[0],P[0],P[1],P[2],st);
+  else if(P.length===4) crvSeg(ctx,P[0],P[1],P[2],P[3],st);
+}
+function crvEnd(ctx){ const P=crv.pts; if(P.length>=2){ const n=P.length; crvSeg(ctx,P[Math.max(0,n-3)],P[n-2],P[n-1],P[n-1],st); } }
+const smoothR=()=>SMOOTH*.8*screenPx(); // 보정 100% = 화면 80px 줄
+function crvFeed(ctx,q){ crv.raw=q; const R=smoothR();
+  if(R<=0){ crvPush(ctx,q); return; }
+  const z=crv.lazy, d=Math.hypot(q.x-z.x,q.y-z.y); z.p=q.p;
+  if(d<=R) return;
+  const k=(d-R)/d, n={x:z.x+(q.x-z.x)*k, y:z.y+(q.y-z.y)*k, p:q.p}; crv.lazy=n; crvPush(ctx,{...n});
+}
+function crvFinish(ctx){ if(!crv) return; if(SMOOTH>0&&crv.raw){ const z=crv.lazy, q=crv.raw, d=Math.hypot(q.x-z.x,q.y-z.y); // 끝에서 커서까지 따라잡기
+    if(d>.5) crvPush(ctx,{...q}); }
+  crvEnd(ctx); crv=null; }
+function drawSmoothLine(ctx){ if(!crv||SMOOTH<=0||!crv.raw) return; const z=crv.lazy, q=crv.raw; if(Math.hypot(q.x-z.x,q.y-z.y)<1) return;
+  const t=screenPx(); ctx.save(); ctx.lineWidth=1.5*t; ctx.strokeStyle='rgba(255,90,140,.9)'; ctx.beginPath(); ctx.moveTo(z.x,z.y); ctx.lineTo(q.x,q.y); ctx.stroke(); ctx.restore(); }
 function pos(e){ const r=view.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2, sc=view.offsetWidth/S.W, a=-(S.rot||0)*Math.PI/180, dx=e.clientX-cx, dy=e.clientY-cy;
   return {x:(dx*Math.cos(a)-dy*Math.sin(a))/sc+S.W/2, y:(dx*Math.sin(a)+dy*Math.cos(a))/sc+S.H/2, p:(e.pointerType==='pen'&&e.pressure>0)?Math.pow(e.pressure,PCURVE/100):1}; }
 function pick(pt){
@@ -1821,18 +1855,20 @@ view.addEventListener('pointerdown',e=>{
   view.setPointerCapture(e.pointerId);
   drawing=true; last=pt; st={rem:Math.max(.5,S.brush.size*S.brush.spacing/100)}; sctx.clearRect(0,0,S.W,S.H);
   if(S.tool==='shape'){ shp={p0:pt,p1:pt,shift:e.shiftKey}; requestRender(); return; }
+  crv={pts:[{...pt}], lazy:{...pt}, raw:null};
   stamp(sctx,pt.x,pt.y,pt.p,0); requestRender();
 });
 view.addEventListener('pointermove',e=>{
   if(!drawing) return;
   if(shp){ shp.p1=pos(e); shp.shift=e.shiftKey; sctx.clearRect(0,0,S.W,S.H); paintShape(sctx,shp); requestRender(); return; }
   const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
-  for(const ev of evs){ const pt=pos(ev); strokeSeg(sctx,last,pt,st); last=pt; }
+  for(const ev of evs){ const pt=pos(ev); if(crv) crvFeed(sctx,pt); else strokeSeg(sctx,last,pt,st); last=pt; }
   requestRender();
 });
 function endStroke(){
   if(!drawing) return; drawing=false;
   if(shp){ const moved=Math.hypot(shp.p1.x-shp.p0.x,shp.p1.y-shp.p0.y)>=1; shp=null; if(!moved){ sctx.clearRect(0,0,S.W,S.H); requestRender(); return; } }
+  crvFinish(sctx);
   const cel=resolve(L(),S.cur); const x=cel.getContext('2d');
   pushUndo({t:'px',c:cel,img:x.getImageData(0,0,S.W,S.H)});
   applyStroke(x); cel._v++; sctx.clearRect(0,0,S.W,S.H);
@@ -2742,6 +2778,8 @@ function buildOptBar(){
     se.onchange=()=>{ S.brush.shape=se.value; tipKey=''; buildShapes(); bp(); };
     sep(); mirror('size','크기','px'); mirror('hardness','경도','%'); mirror('opacity','불투명도','%');
     sep(); const pc=el(`<input type="checkbox" ${$('pressure').checked?'checked':''}> 펜 압력`); pc.classList.add('chk'); pc.querySelector('input').onchange=e=>{ $('pressure').checked=e.target.checked; $('pressure').dispatchEvent(new Event('change')); };
+    sep(); const sm=el(`보정 <input type="range" min="0" max="100" value="${SMOOTH}" aria-label="보정"><input type="number" min="0" max="100" value="${SMOOTH}" aria-label="보정 값">%`); sm.title='선 보정(Smoothing): 높을수록 손떨림을 거르고 선이 부드러워져요 (줄을 당기듯 따라와요)';
+    const smi=sm.querySelectorAll('input'); smi.forEach(i=>i.addEventListener('input',()=>{ if(i.value==='') return; setSmooth(+i.value); smi.forEach(o=>{ if(o!==i) o.value=SMOOTH; }); }));
     symOpt(ob,el,sep);
     if(t==='eraser'){ sep(); const h=document.createElement('p'); h.className='hint'; h.textContent='브러시와 같은 모양 · 경도를 써요'; ob.append(h); }
   } else if(t==='shape'){
@@ -2866,7 +2904,7 @@ on('btnPinch',()=>{ setTouchGest(!touchGest); closeMenus(); toast(touchGest?'손
   const tp=new Map(); let g=null, penDown=false, drawId=null, dpos=null;
   const inStage=e=>{ const t=e.target; return t&&t.closest&&t.closest('#stage')&&!t.closest('.stage-bar'); };
   const two=()=>{ const a=[...tp.values()]; return {cx:(a[0].x+a[1].x)/2, cy:(a[0].y+a[1].y)/2, d:Math.max(1,Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)), a:Math.atan2(a[1].y-a[0].y,a[1].x-a[0].x)}; };
-  const cancelStroke=()=>{ if(!drawing) return; drawing=false; try{ shp=null; }catch(_){} sctx.clearRect(0,0,S.W,S.H); requestRender(); };
+  const cancelStroke=()=>{ if(!drawing) return; drawing=false; crv=null; try{ shp=null; }catch(_){} sctx.clearRect(0,0,S.W,S.H); requestRender(); };
   const start=()=>{ if(tp.size>=2) g={k:2,...two(),acc:0,rotOn:false}; else if(tp.size===1){ const a=[...tp.values()][0]; g={k:1,x:a.x,y:a.y}; } else g=null; };
   const eat=e=>{ e.stopImmediatePropagation(); e.preventDefault(); };
   document.addEventListener('pointerdown',e=>{
@@ -3724,6 +3762,8 @@ on('bpSave',async()=>{ const n=await askName('브러시 프리셋 이름',`${SHA
 renderBP();
 
 /* ================= 압력 곡선 · 큰 터치 모드 ================= */
+SMOOTH=Math.max(0,Math.min(100,+loadLS('fx-flipbook-smooth',10)||0));
+function setSmooth(v){ SMOOTH=Math.max(0,Math.min(100,Math.round(v)||0)); saveLS('fx-flipbook-smooth',SMOOTH); }
 var PCURVE=+loadLS('fx-flipbook-pcurve',100)||100; $('pcurve').value=PCURVE;
 bindRange('pcurve',v=>{ PCURVE=v; saveLS('fx-flipbook-pcurve',v); });
 function setTouch(v){ document.body.classList.toggle('touch',v); $('btnTouch').setAttribute('aria-checked',v); saveLS('fx-flipbook-touch',v); }
