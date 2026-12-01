@@ -5,6 +5,9 @@ contextBridge.exposeInMainWorld('emberDesktop', {
   saveAt: (file, name, data) => ipcRenderer.invoke('ember:save-at', file || null, name, data),
   // 프로젝트 열기: 파일 고르기 → { path, name, text } (취소면 null)
   openProject: () => ipcRenderer.invoke('ember:open'),
+  // 업데이트 확인(앱 재시작 없이): 최신 HTML을 받아 두고 { ready, version, error } / 적용하면 화면만 다시 불러옴
+  checkUpdate: () => ipcRenderer.invoke('ember:update-check'),
+  applyUpdate: () => ipcRenderer.invoke('ember:update-apply'),
   appVersion: (() => { try { return ipcRenderer.sendSync('ember:version'); } catch (_) { return ''; } })(),
   platform: process.platform
 });

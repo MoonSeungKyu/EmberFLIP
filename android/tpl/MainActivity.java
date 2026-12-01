@@ -31,6 +31,7 @@ import android.webkit.WebViewClient;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -53,6 +54,8 @@ public class MainActivity extends Activity {
     static final String UPDATE_URL = "__URL__";
     WebView web;
     ValueCallback<Uri[]> fileCb;
+    volatile String loadedSha = "";   // 지금 화면에 열린 HTML의 해시 — 받아 둔 최신본과 다르면 "새 버전 있음"
+    volatile boolean pageAware = false; // 이번 실행에서 화면의 업데이트 확인을 이미 썼으면 시작 대화창은 띄우지 않음
     final Bridge bridge = new Bridge();
     long lastBack = 0;
 
@@ -101,8 +104,9 @@ public class MainActivity extends Activity {
                 if (p == null || p.equals("/") || p.isEmpty()) p = "/index.html";
                 try {
                     // 받아 둔 최신본이 있으면 그것, 없으면 앱에 든 원본. 주소는 그대로라 저장된 설정·작업 유지
-                    File c = cacheFile();
-                    InputStream in = p.equals("/index.html") && c.exists() ? new FileInputStream(c) : getAssets().open("www" + p);
+                    InputStream in;
+                    if (p.equals("/index.html")) { byte[] h = latestHtml(); loadedSha = sha(h); in = new ByteArrayInputStream(h); }
+                    else in = getAssets().open("www" + p);
                     return new WebResourceResponse(mime(p), p.endsWith(".html") ? "utf-8" : null, in);
                 } catch (Exception e) {
                     return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
@@ -177,37 +181,57 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
         if (UPDATE_URL.isEmpty() || UPDATE_URL.startsWith("__")) return;
         new Thread(new Runnable() { public void run() {
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(UPDATE_URL + (UPDATE_URL.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis()).openConnection();
-                c.setConnectTimeout(8000); c.setReadTimeout(20000); c.setUseCaches(false);
-                if (c.getResponseCode() != 200) return;
-                String html = new String(readAll(c.getInputStream()), "UTF-8");
-                // 진짜 툴 HTML인지, 끝까지 받았는지 확인
-                String tail = html.substring(Math.max(0, html.length() - 200)).trim();
-                if (html.length() < 50000 || !html.contains("<title>" + APP) || !html.contains("class=\"menubar\"")
-                        || !(tail.endsWith("</script>") || tail.endsWith("</html>"))) return;
-                // 원본과 똑같이 안드로이드용 심(shim)을 <title> 앞에 끼움
-                String shim = new String(readAll(getAssets().open("shim.html")), "UTF-8");
-                int i = html.indexOf("<title>");
-                byte[] out = (html.substring(0, i) + shim + html.substring(i)).getBytes("UTF-8");
-                File f = cacheFile();
-                byte[] cur = f.exists() ? readAll(new FileInputStream(f)) : readAll(getAssets().open("www/index.html"));
-                if (sha(out).equals(sha(cur))) return;
-                f.getParentFile().mkdirs();
-                File tmp = new File(f.getPath() + ".tmp");
-                FileOutputStream fo = new FileOutputStream(tmp); fo.write(out); fo.close();
-                if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
-                runOnUiThread(new Runnable() { public void run() { askReload(); } });
-            } catch (Exception ignored) {}
+            try { if (download() && !pageAware) runOnUiThread(new Runnable() { public void run() { askReload(); } }); }
+            catch (Exception ignored) {}
         } }).start();
     }
+
+    // 지금 가장 최신인 HTML(받아 둔 사본, 없으면 앱 원본)
+    byte[] latestHtml() throws Exception {
+        File f = cacheFile();
+        return f.exists() ? readAll(new FileInputStream(f)) : readAll(getAssets().open("www/index.html"));
+    }
+
+    // 웹 주소에서 최신 HTML을 받아 보관. 바뀌었으면 true, 실패하면 예외
+    synchronized boolean download() throws Exception {
+        if (UPDATE_URL.isEmpty() || UPDATE_URL.startsWith("__")) throw new Exception("no update url");
+        HttpURLConnection c = (HttpURLConnection) new URL(UPDATE_URL + (UPDATE_URL.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis()).openConnection();
+        c.setConnectTimeout(8000); c.setReadTimeout(20000); c.setUseCaches(false);
+        if (c.getResponseCode() != 200) throw new Exception("http " + c.getResponseCode());
+        String html = new String(readAll(c.getInputStream()), "UTF-8");
+        // 진짜 툴 HTML인지, 끝까지 받았는지 확인
+        String tail = html.substring(Math.max(0, html.length() - 200)).trim();
+        if (html.length() < 50000 || !html.contains("<title>" + APP) || !html.contains("class=\"menubar\"")
+                || !(tail.endsWith("</script>") || tail.endsWith("</html>"))) throw new Exception("invalid file");
+        // 원본과 똑같이 안드로이드용 심(shim)을 <title> 앞에 끼움
+        String shim = new String(readAll(getAssets().open("shim.html")), "UTF-8");
+        int i = html.indexOf("<title>");
+        byte[] out = (html.substring(0, i) + shim + html.substring(i)).getBytes("UTF-8");
+        if (sha(out).equals(sha(latestHtml()))) return false;
+        File f = cacheFile();
+        f.getParentFile().mkdirs();
+        File tmp = new File(f.getPath() + ".tmp");
+        FileOutputStream fo = new FileOutputStream(tmp); fo.write(out); fo.close();
+        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
+        return true;
+    }
+
+    static String versionOf(byte[] b) {
+        try {
+            String s = new String(b, 0, Math.min(b.length, 4000), "UTF-8");
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("<meta name=\"app-version\" content=\"([^\"]+)\"").matcher(s);
+            return m.find() ? m.group(1) : "";
+        } catch (Exception e) { return ""; }
+    }
+
+    void reloadPage() { web.loadUrl("https://" + HOST + "/index.html"); }
 
     void askReload() {
         if (isFinishing()) return;
         new AlertDialog.Builder(this)
             .setTitle(APP + " 새 버전을 받았어요")
             .setMessage("지금 적용하면 화면을 다시 불러와요. 저장하지 않은 작업이 있으면 먼저 저장한 뒤 적용하세요.")
-            .setPositiveButton("지금 적용", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { web.loadUrl("https://" + HOST + "/index.html"); } })
+            .setPositiveButton("지금 적용", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { reloadPage(); } })
             .setNegativeButton("다음에 실행할 때", null)
             .show();
     }
@@ -317,6 +341,30 @@ public class MainActivity extends Activity {
                 if (c != null) { try { if (c.moveToFirst()) return c.getString(0); } finally { c.close(); } }
             } catch (Exception ignored) {}
             return "";
+        }
+
+        // 화면의 "업데이트 확인"(앱 재시작 없이): 최신 HTML을 받아 두고 window.__emberUpd({ready, version, error})로 알려 줌
+        @JavascriptInterface
+        public String checkUpdate() {
+            pageAware = true;
+            new Thread(new Runnable() { public void run() {
+                String err = "";
+                try { download(); } catch (Exception e) { err = String.valueOf(e.getMessage()); }
+                final JSONObject o = new JSONObject();
+                try {
+                    byte[] b = latestHtml();
+                    o.put("ready", !sha(b).equals(loadedSha)); o.put("version", versionOf(b)); o.put("error", err);
+                } catch (Exception e) { try { o.put("ready", false); o.put("error", "fail"); } catch (Exception ignored) {} }
+                runOnUiThread(new Runnable() { public void run() { web.evaluateJavascript("window.__emberUpd&&window.__emberUpd(" + o + ")", null); } });
+            } }).start();
+            return "ok";
+        }
+
+        // "지금 업데이트": 받아 둔 최신본으로 화면만 다시 불러옴
+        @JavascriptInterface
+        public String applyUpdate() {
+            runOnUiThread(new Runnable() { public void run() { reloadPage(); } });
+            return "ok";
         }
 
         @JavascriptInterface
