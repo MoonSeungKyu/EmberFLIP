@@ -1470,7 +1470,7 @@ function resetBuffers(){
 }
 const L=()=>S.layers[S.layer];
 function newLayer(name){ return {id:layerSeq++, name:name||('레이어 '+(S.layers.length+1)), visible:true, opacity:1, blend:'source-over', effects:[], fxSig:'', folder:null, alock:false, clip:false, cels:Array(S.N).fill(null)}; }
-function resolveIdx(l,f){ for(let i=Math.min(f,S.N-1);i>=0;i--){ const c=l.cels[i]; if(c==='X') return -1; if(c) return i; } return -1; }
+function resolveIdx(l,f){ if(f>=S.N) return -1; for(let i=Math.min(f,S.N-1);i>=0;i--){ const c=l.cels[i]; if(c==='X') return -1; if(c) return i; } return -1; }
 function resolve(l,f){ const i=resolveIdx(l,f); return i<0?null:l.cels[i]; }
 
 /* ================= 레이어 효과 ================= */
@@ -1710,7 +1710,7 @@ function contentEnd(){
   return e;  // 셀만 기준 (효과 키프레임은 셀 범위를 넘겨도 활성 범위를 늘리지 않음)
 }
 function fitN(){
-  const n=Math.max(1,contentEnd(),S.cur+1,S.rFull?0:S.rB+1); if(n>=S.N) return;
+  const n=Math.max(1,contentEnd(),S.cur+1); if(n>=S.N) return;
   S.layers.forEach(l=>{ if(l.cels.length>n) l.cels.length=n; }); S.N=n;
   S.cur=Math.min(S.cur,n-1); S.playIdx=Math.min(S.playIdx,n-1);
 }
@@ -2010,13 +2010,13 @@ let headCells=[];
 let tlExt=0;
 function buildTimeline(){
   const g=$('tl'); g.textContent=''; headCells=[];
-  const sc0=$('tlScroll'), EXT=Math.max(0,Math.ceil(((sc0?sc0.clientWidth:0)-LW)/CW)-S.N+1); tlExt=EXT;
+  const sc0=$('tlScroll'), EXT=Math.max(0,Math.ceil(((sc0?sc0.clientWidth:0)-LW)/CW)-S.N+1,S.rFull?0:S.rB+2-S.N); tlExt=EXT;
   g.style.gridTemplateColumns=`${LW}px repeat(${S.N+EXT},${CW}px)`; g.style.setProperty('--cw',CW+'px'); g.classList.toggle('narrow',CW<24); g.classList.toggle('tiny',CW<18);
   const labStep=CW>=18?1:CW>=11?5:10;
   const corner=document.createElement('div'); corner.className='corner'; corner.append(TCORNER); g.append(corner);
   for(let f=0;f<S.N;f++){ const h=document.createElement('div'); h.className='fh'+(f===S.cur?' cur':'')+(labStep>1&&(f===0||(f+1)%labStep===0)?' lab':''); h.textContent=f+1; h.addEventListener('pointerdown',startScrub); g.append(h); headCells.push(h); }
   for(let f=S.N;f<S.N+EXT;f++){ const h=document.createElement('div'); h.className='fh ext'+(labStep>1&&(f+1)%labStep===0?' lab':''); h.textContent=f+1; h.setAttribute('aria-hidden','true'); h.addEventListener('pointerdown',startScrub); g.append(h); }
-  if(S.rFull){ S.rA=0; S.rB=S.N-1; } else { S.rB=Math.min(S.rB,S.N-1); S.rA=Math.min(S.rA,S.rB); }
+  if(S.rFull){ S.rA=0; S.rB=S.N-1; } else S.rA=Math.min(S.rA,S.rB);  // 재생 구간은 셀 뒤 빈 칸까지 둘 수 있음 (활성 범위는 안 늘림)
   const rl=document.createElement('div'); rl.className='rl'; rl.textContent='재생 구간'; g.append(rl);
   const rt=document.createElement('div'); rt.className='rt'; rt.style.gridColumn=`2 / span ${S.N+EXT}`; rt.title='드래그해서 재생 구간 조절 (더블클릭: 전체)';
   rt.innerHTML='<div class="bar"><div class="hd a"></div><div class="hd b"></div></div>'; g.append(rt); bindRange2(rt);
@@ -2180,7 +2180,7 @@ function paintRange(rt){
   rt=rt||document.querySelector('.rt'); if(!rt) return;
   const bar=rt.querySelector('.bar'); bar.style.left=(S.rA*CW+2)+'px'; bar.style.width=((S.rB-S.rA+1)*CW-4)+'px';
   headCells.forEach((h,i)=>h.classList.toggle('out',i<S.rA||i>S.rB));
-  S.rFull=S.rA===0&&S.rB===S.N-1; updateCounts();
+  updateCounts();
 }
 function bindRange2(rt){
   const fAt=x=>Math.max(0,Math.min(S.N+tlExt-1,Math.floor((x-rt.getBoundingClientRect().left)/CW)));
@@ -2195,10 +2195,10 @@ function bindRange2(rt){
       else if(mode==='new'){ S.rA=Math.min(f0,f); S.rB=Math.max(f0,f); }
       else { const len=b0-a0; let a=a0+(f-f0); a=Math.max(0,Math.min(S.N+tlExt-1-len,a)); S.rA=a; S.rB=a+len; }
       paintRange(rt); };
-    const up=()=>{ rt.classList.remove('drag'); rt.removeEventListener('pointermove',mv); rt.removeEventListener('pointerup',up); rt.removeEventListener('pointercancel',up); if(S.playing){ S.playIdx=S.rA; } if(S.rB>=S.N){ const a=S.rA, b=S.rB; pushUndo(snap()); addFrames(S.rB-S.N+1); S.rA=a; S.rB=b; S.rFull=false; refreshAll(); S.rA=a; S.rB=b; paintRange(); toast(`재생 구간에 맞춰 ${S.N}프레임으로 늘렸어요`); } dirty(); };
+    const up=()=>{ rt.classList.remove('drag'); rt.removeEventListener('pointermove',mv); rt.removeEventListener('pointerup',up); rt.removeEventListener('pointercancel',up); if(S.playing){ S.playIdx=S.rA; } S.rFull=false; updateCounts(); dirty(); };
     rt.addEventListener('pointermove',mv); rt.addEventListener('pointerup',up); rt.addEventListener('pointercancel',up);
   });
-  rt.addEventListener('dblclick',()=>{ S.rA=0; S.rB=S.N-1; paintRange(rt); dirty(); });
+  rt.addEventListener('dblclick',()=>{ S.rFull=true; S.rA=0; S.rB=S.N-1; paintRange(rt); dirty(); });
 }
 /* ================= 셀 여러 개 선택 (포토샵식) =================
    클릭: 셀 하나 · Shift+클릭: 현재 셀부터 클릭한 셀까지 범위 · Ctrl(⌘)+클릭: 하나씩 넣고 빼기
@@ -4199,7 +4199,7 @@ $('newForm').addEventListener('submit',e=>{
   newProject(w,h); hideStart(); $('newModal').hidden=true; toast(`${w}×${h} 캔버스를 새로 만들었어요`);
 });
 function newProject(w,h){
-  setPlaying(false); S.W=w; S.H=h; S.N=1; S.rFull=true; resetBuffers();
+  setPlaying(false); S.W=w; S.H=h; S.N=1; S.rFull=false; S.rA=0; S.rB=Math.max(1,Math.round(S.fps)||12)-1; resetBuffers();  // 처음 재생 구간 = 1초(fps 프레임)
   S.layers=[]; S.folders=[]; S.selF=null; S.layers.push(newLayer('레이어 1')); S.layer=0; S.cur=0; undo.length=0; redo.length=0;
   S.isSample=false; $('sampleNote').hidden=true; S.zoom=0; applyZoom(); refreshAll(); dirty(); setDoc(null);
 }
