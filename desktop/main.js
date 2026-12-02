@@ -186,17 +186,18 @@ function registerEfl(force) {
     shx: `${C}\\.efl\\ShellEx\\${THUMB_IID}`, shxId: `${C}\\${ID}\\ShellEx\\${THUMB_IID}`
   };
   return (async () => {
-    const [ext, cur, inproc] = await Promise.all([reg(['query', K.ext, '/ve']), reg(['query', K.cmd, '/ve']), reg(['query', K.inproc, '/ve'])]);
-    const thumbOk = !hasDll || (inproc && inproc.toLowerCase().includes(dll.toLowerCase()));
+    const [ext, cur, inproc, iso] = await Promise.all([reg(['query', K.ext, '/ve']), reg(['query', K.cmd, '/ve']), reg(['query', K.inproc, '/ve']), reg(['query', K.clsid, '/v', 'DisableProcessIsolation'])]);
+    const thumbOk = !hasDll || (inproc && inproc.toLowerCase().includes(dll.toLowerCase()) && iso && /0x1\b/.test(iso));
     if (!force && ext && ext.includes(ID) && cur && cur.includes(cmd) && thumbOk) return true; // 이미 이 위치로 등록됨
     log(`등록 시작 (썸네일 DLL ${hasDll ? '있음' : '없음'})`);
-    const set = (key, val, name) => reg(['add', key, ...(name ? ['/v', name] : ['/ve']), '/t', 'REG_SZ', '/d', val, '/f']);
+    const set = (key, val, name, type) => reg(['add', key, ...(name ? ['/v', name] : ['/ve']), '/t', type || 'REG_SZ', '/d', val, '/f']);
     let ok = true;
     const steps = [[K.ext, ID], [K.id, 'EmberFLIP 프로젝트'], [K.icon, icon], [K.cmd, cmd]];
     if (hasDll) steps.push([K.clsid, 'EmberFLIP 썸네일'], [K.inproc, dll], [K.inproc, 'Apartment', 'ThreadingModel'],
+      [K.clsid, '1', 'DisableProcessIsolation', 'REG_DWORD'], // 격리 대리 프로세스(dllhost) 대신 탐색기 안에서 바로 불러 씀. 대리 프로세스에서는 썸네일이 잠깐 보였다 아이콘으로 돌아감
       [K.shx, THUMB_CLSID], [K.shxId, THUMB_CLSID],
       [K.id, icon, 'TypeOverlay']); // 썸네일 오른쪽 아래 작은 EmberFLIP 아이콘(포토샵 PSD처럼)
-    for (const [key, val, name] of steps) if ((await set(key, val, name)) === null) ok = false;
+    for (const [key, val, name, type] of steps) if ((await set(key, val, name, type)) === null) ok = false;
     // 탐색기에 '파일 연결이 바뀌었음'을 알림(SHChangeNotify SHCNE_ASSOCCHANGED). 안 하면 탐색기를 다시 시작할 때까지 예전 아이콘
     const ps = "Add-Type -Namespace EmberFLIP -Name Shell -MemberDefinition '[DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int e, uint f, System.IntPtr a, System.IntPtr b);'; [EmberFLIP.Shell]::SHChangeNotify(0x08000000, 0x1000, [System.IntPtr]::Zero, [System.IntPtr]::Zero)";
     await new Promise(res => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')],

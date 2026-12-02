@@ -102,6 +102,7 @@ jobs:
           Get-Content "$env:APPDATA/$env:APP/efl-register.log" -ErrorAction SilentlyContinue
           reg query HKCU\Software\Classes\.efl /s
           reg query HKCU\Software\Classes\EmberFLIP.Project /s
+          reg query "HKCU\Software\Classes\CLSID\{6F1C2A0E-5B7D-4E1A-9C3B-EF1B0E9A7D21}" /s
           if ($p.ExitCode -ne 0) { throw "등록 실패" }
           Copy-Item desktop/thumb/sample.efl $env:RUNNER_TEMP/sample.efl
           thumbout/test_thumb.exe --shell "$env:RUNNER_TEMP/sample.efl"

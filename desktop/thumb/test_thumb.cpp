@@ -44,6 +44,10 @@ static int shellTest(const char *file) {
   n = 512; hr = AssocQueryStringW(0, ASSOCSTR_EXECUTABLE, L".efl", nullptr, buf, &n);
   printf("open with hr=0x%08lx exe=%d\n", hr, SUCCEEDED(hr) && wcsstr(buf, L"EmberFLIP.exe") != nullptr);
   if (FAILED(hr) || !wcsstr(buf, L"EmberFLIP.exe")) fail = 1;
+  IUnknown *u = nullptr;
+  hr = CoCreateInstance(CLS, nullptr, CLSCTX_INPROC_SERVER, IID_TP, (void **)&u);
+  printf("CoCreateInstance(registered CLSID) hr=0x%08lx\n", hr);
+  if (FAILED(hr)) fail = 1; else u->Release();
   IShellItemImageFactory *f = nullptr;
   hr = SHCreateItemFromParsingName(full, nullptr, IID_PPV_ARGS(&f));
   HBITMAP hb = nullptr;
