@@ -3692,6 +3692,9 @@ let dbP=null;
 function db(){ if(!dbP) dbP=new Promise((res,rej)=>{ const r=indexedDB.open('emberflip',1); r.onupgradeneeded=()=>{ const d=r.result; ['recent','backup'].forEach(n=>{ if(!d.objectStoreNames.contains(n)) d.createObjectStore(n,{keyPath:'id',autoIncrement:true}); }); }; r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); return dbP; }
 const tx=(store,mode,fn)=>db().then(d=>new Promise((res,rej)=>{ const t=d.transaction(store,mode), o=t.objectStore(store); const out=fn(o); t.oncomplete=()=>res(out&&out.result!==undefined?out.result:out); t.onerror=()=>rej(t.error); }));
 const dbAll=store=>tx(store,'readonly',o=>o.getAll()).then(r=>(r||[]).sort((a,b)=>b.time-a.time)).catch(()=>[]);
+// 프로젝트 파일(.efl) 맨 앞에 넣는 미리보기: 지금 프레임을 비율대로 최대 256px PNG로. 윈도우 탐색기 썸네일 핸들러가 읽음
+function fileThumb(){ try{ const k=Math.min(1,256/Math.max(S.W,S.H)), w=Math.max(1,Math.round(S.W*k)), h=Math.max(1,Math.round(S.H*k)), c=mk(w,h), t=mk();
+  fillBg(t.getContext('2d'),'dark'); composite(t.getContext('2d'),S.cur,false); const x=c.getContext('2d'); x.imageSmoothingQuality='high'; x.drawImage(t,0,0,w,h); return c.toDataURL('image/png'); }catch(_){ return null; } }
 function thumbURL(){ const c=mk(96,96), x=c.getContext('2d'), t=mk(); fillBg(t.getContext('2d'),'dark'); composite(t.getContext('2d'),S.cur,false); const k=Math.min(96/S.W,96/S.H); x.drawImage(t,(96-S.W*k)/2,(96-S.H*k)/2,S.W*k,S.H*k); return c.toDataURL('image/png'); }
 async function dbPut(store,name,data,file){
   try{ const keep=store==='recent'?12:Math.max(1,BK.max|0); const all=await dbAll(store);
@@ -4326,7 +4329,7 @@ async function fsaWrite(h,text){
   const w=await h.createWritable(); await w.write(text); await w.close();
 }
 async function saveProject(as){
-  const D=window.emberDesktop, data=serialize(), json=JSON.stringify(data);
+  const D=window.emberDesktop, data=serialize(), th=fileThumb(), json=JSON.stringify(th?{efthumb:th,...data}:data); // 미리보기는 반드시 맨 앞 키
   const nm=(docFile&&docFile.name)||`${baseName()}_project.${(D||fsaOK())?'efl':'json'}`;
   const ref=as||!docFile?null:docFile.ref;
   let res=null;

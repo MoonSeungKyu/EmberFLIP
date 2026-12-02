@@ -160,19 +160,40 @@ async function openFromOS(p) {
 app.on('open-file', (e, p) => { e.preventDefault(); openFromOS(p); });
 pendingOpen.push(...[eflArg(process.argv)].filter(Boolean));
 
-// Windows: .efl 확장자를 이 앱에 연결(탐색기 아이콘 = EmberFLIP 아이콘, 더블클릭하면 이 앱에서 열림).
+// Windows: .efl 확장자를 이 앱에 연결(탐색기 아이콘 = EmberFLIP 아이콘, 더블클릭하면 이 앱에서 열림)하고,
+// 썸네일 핸들러(resources/EmberFLIPThumb.dll, 소스 desktop/thumb)로 작업 화면 미리보기를 탐색기 썸네일로 보여 줌.
 // zip 앱이라 설치 프로그램이 없으므로 실행할 때 현재 사용자 레지스트리(HKCU)에 등록. 앱 위치가 바뀌면 다시 등록
+const THUMB_CLSID = '{6F1C2A0E-5B7D-4E1A-9C3B-EF1B0E9A7D21}'; // desktop/thumb/efl_thumb.cpp 와 같아야 함
+const THUMB_IID = '{e357fccd-a995-4576-b01f-234630154e96}';   // IThumbnailProvider
 function registerEfl() {
   if (process.platform !== 'win32' || !app.isPackaged) return;
   const { execFile } = require('child_process');
   const reg = args => new Promise(res => execFile('reg', args, { windowsHide: true }, (err, out) => res(err ? null : String(out))));
   const C = 'HKCU\\Software\\Classes', ID = 'EmberFLIP.Project', exe = process.execPath;
   const icon = `"${exe}",0`, cmd = `"${exe}" "%1"`;
+  const dll = path.join(process.resourcesPath, 'EmberFLIPThumb.dll'), hasDll = fs.existsSync(dll);
+  const K = {
+    ext: `${C}\\.efl`, id: `${C}\\${ID}`, icon: `${C}\\${ID}\\DefaultIcon`, cmd: `${C}\\${ID}\\shell\\open\\command`,
+    clsid: `${C}\\CLSID\\${THUMB_CLSID}`, inproc: `${C}\\CLSID\\${THUMB_CLSID}\\InprocServer32`,
+    shx: `${C}\\.efl\\ShellEx\\${THUMB_IID}`, shxId: `${C}\\${ID}\\ShellEx\\${THUMB_IID}`
+  };
   (async () => {
-    const [ext, cur] = await Promise.all([reg(['query', `${C}\\.efl`, '/ve']), reg(['query', `${C}\\${ID}\\shell\\open\\command`, '/ve'])]);
-    if (ext && ext.includes(ID) && cur && cur.includes(cmd)) return; // 이미 이 위치로 등록됨
-    for (const [key, val] of [[`${C}\\.efl`, ID], [`${C}\\${ID}`, 'EmberFLIP 프로젝트'], [`${C}\\${ID}\\DefaultIcon`, icon], [`${C}\\${ID}\\shell\\open\\command`, cmd]])
-      await reg(['add', key, '/ve', '/d', val, '/f']);
+    const [ext, cur, inproc] = await Promise.all([reg(['query', K.ext, '/ve']), reg(['query', K.cmd, '/ve']), reg(['query', K.inproc, '/ve'])]);
+    const thumbOk = !hasDll || (inproc && inproc.toLowerCase().includes(dll.toLowerCase()));
+    if (ext && ext.includes(ID) && cur && cur.includes(cmd) && thumbOk) return; // 이미 이 위치로 등록됨
+    const set = (key, val, name) => reg(['add', key, ...(name ? ['/v', name] : ['/ve']), '/d', val, '/f']);
+    await set(K.ext, ID);
+    await set(K.id, 'EmberFLIP 프로젝트');
+    await set(K.icon, icon);
+    await set(K.cmd, cmd);
+    if (hasDll) {
+      await set(K.clsid, 'EmberFLIP 썸네일');
+      await set(K.inproc, dll);
+      await set(K.inproc, 'Apartment', 'ThreadingModel');
+      await set(K.shx, THUMB_CLSID);
+      await set(K.shxId, THUMB_CLSID);
+      await set(K.id, icon, 'TypeOverlay'); // 썸네일 오른쪽 아래 작은 EmberFLIP 아이콘(포토샵 PSD처럼)
+    }
     execFile('ie4uinit.exe', ['-show'], { windowsHide: true }, () => {}); // 탐색기 아이콘 새로 고침
   })().catch(() => {});
 }
