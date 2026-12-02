@@ -51,7 +51,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q g++-mingw-w64-x86-64 > /dev/null
           mkdir -p thumbout && cd desktop/thumb
           x86_64-w64-mingw32-g++ -O2 -shared -static -o ../../thumbout/EmberFLIPThumb.dll efl_thumb.cpp efl_thumb.def -lole32 -luuid -lwindowscodecs -lshlwapi -lcrypt32 -lgdi32
-          x86_64-w64-mingw32-g++ -O2 -static -o ../../thumbout/test_thumb.exe test_thumb.cpp -lole32 -luuid -lshlwapi -lgdi32
+          x86_64-w64-mingw32-g++ -O2 -static -o ../../thumbout/test_thumb.exe test_thumb.cpp -lole32 -luuid -lshlwapi -lgdi32 -lshell32
       - uses: actions/upload-artifact@v4
         with:
           name: thumb-dll
@@ -92,6 +92,24 @@ jobs:
             --electron-version=$ELECTRON --icon=desktop/build/icon --extend-info=desktop/build/efl-info.plist --asar --overwrite --out=dist \
             --app-version=${{ needs.version.outputs.ver }} --build-version=${{ needs.version.outputs.ver }} \
             --app-copyright="$APP" --win32metadata.ProductName="$APP" --win32metadata.FileDescription="$APP" --win32metadata.CompanyName="$APP"
+      - name: .efl 연결·썸네일 등록 시험 (윈도우, 실제 앱으로)
+        if: matrix.platform == 'win32'
+        shell: pwsh
+        run: |
+          $exe = "dist/$env:APP-win32-x64/$env:APP.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--register-efl' -Wait -PassThru
+          Write-Host "등록 종료 코드 $($p.ExitCode)"
+          Get-Content "$env:APPDATA/$env:APP/efl-register.log" -ErrorAction SilentlyContinue
+          reg query HKCU\Software\Classes\.efl /s
+          reg query HKCU\Software\Classes\EmberFLIP.Project /s
+          if ($p.ExitCode -ne 0) { throw "등록 실패" }
+          Copy-Item desktop/thumb/sample.efl $env:RUNNER_TEMP/sample.efl
+          thumbout/test_thumb.exe --shell "$env:RUNNER_TEMP/sample.efl"
+          if ($LASTEXITCODE -ne 0) { throw "탐색기 경로 썸네일 시험 실패" }
+          # 시험으로 만든 등록은 지움 (러너 정리)
+          reg delete HKCU\Software\Classes\.efl /f | Out-Null
+          reg delete HKCU\Software\Classes\EmberFLIP.Project /f | Out-Null
+          reg delete "HKCU\Software\Classes\CLSID\{6F1C2A0E-5B7D-4E1A-9C3B-EF1B0E9A7D21}" /f | Out-Null
       - name: zip (윈도우)
         if: matrix.platform == 'win32'
         shell: pwsh

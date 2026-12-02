@@ -3,7 +3,10 @@ const path = require('path');
 const fs = require('fs');
 const updater = require('./updater');
 
-if (!app.requestSingleInstanceLock()) { app.quit(); }
+// CI 시험용(release.yml): EmberFLIP.exe --register-efl → .efl 연결·썸네일만 등록하고 종료 (성공 0, 실패 1)
+const REGISTER_ONLY = process.argv.includes('--register-efl');
+if (REGISTER_ONLY) app.whenReady().then(() => registerEfl(true)).then(ok => app.exit(ok ? 0 : 1));
+else if (!app.requestSingleInstanceLock()) { app.quit(); }
 const NATIVE_MENU = process.platform === 'darwin' || process.env.EMBER_NATIVE_MENU === '1';
 
 // 시스템 메뉴 막대(macOS 화면 맨 위): 앱 안의 메뉴 구조를 그대로 옮기고, 누르면 앱 안의 같은 항목을 실행
@@ -165,10 +168,15 @@ pendingOpen.push(...[eflArg(process.argv)].filter(Boolean));
 // zip 앱이라 설치 프로그램이 없으므로 실행할 때 현재 사용자 레지스트리(HKCU)에 등록. 앱 위치가 바뀌면 다시 등록
 const THUMB_CLSID = '{6F1C2A0E-5B7D-4E1A-9C3B-EF1B0E9A7D21}'; // desktop/thumb/efl_thumb.cpp 와 같아야 함
 const THUMB_IID = '{e357fccd-a995-4576-b01f-234630154e96}';   // IThumbnailProvider
-function registerEfl() {
-  if (process.platform !== 'win32' || !app.isPackaged) return;
+function registerEfl(force) {
+  if (process.platform !== 'win32' || !app.isPackaged) return Promise.resolve(false);
   const { execFile } = require('child_process');
-  const reg = args => new Promise(res => execFile('reg', args, { windowsHide: true }, (err, out) => res(err ? null : String(out))));
+  const logLines = [`${new Date().toISOString()} ${app.getVersion()} ${process.execPath}`];
+  const log = t => logLines.push(t);
+  const reg = args => new Promise(res => execFile('reg', args, { windowsHide: true }, (err, out, errOut) => {
+    if (err && args[0] === 'add') log(`실패: reg ${args.join(' ')} → ${String(errOut || err.message).trim()}`);
+    res(err ? null : String(out));
+  }));
   const C = 'HKCU\\Software\\Classes', ID = 'EmberFLIP.Project', exe = process.execPath;
   const icon = `"${exe}",0`, cmd = `"${exe}" "%1"`;
   const dll = path.join(process.resourcesPath, 'EmberFLIPThumb.dll'), hasDll = fs.existsSync(dll);
@@ -177,25 +185,29 @@ function registerEfl() {
     clsid: `${C}\\CLSID\\${THUMB_CLSID}`, inproc: `${C}\\CLSID\\${THUMB_CLSID}\\InprocServer32`,
     shx: `${C}\\.efl\\ShellEx\\${THUMB_IID}`, shxId: `${C}\\${ID}\\ShellEx\\${THUMB_IID}`
   };
-  (async () => {
+  return (async () => {
     const [ext, cur, inproc] = await Promise.all([reg(['query', K.ext, '/ve']), reg(['query', K.cmd, '/ve']), reg(['query', K.inproc, '/ve'])]);
     const thumbOk = !hasDll || (inproc && inproc.toLowerCase().includes(dll.toLowerCase()));
-    if (ext && ext.includes(ID) && cur && cur.includes(cmd) && thumbOk) return; // 이미 이 위치로 등록됨
-    const set = (key, val, name) => reg(['add', key, ...(name ? ['/v', name] : ['/ve']), '/d', val, '/f']);
-    await set(K.ext, ID);
-    await set(K.id, 'EmberFLIP 프로젝트');
-    await set(K.icon, icon);
-    await set(K.cmd, cmd);
-    if (hasDll) {
-      await set(K.clsid, 'EmberFLIP 썸네일');
-      await set(K.inproc, dll);
-      await set(K.inproc, 'Apartment', 'ThreadingModel');
-      await set(K.shx, THUMB_CLSID);
-      await set(K.shxId, THUMB_CLSID);
-      await set(K.id, icon, 'TypeOverlay'); // 썸네일 오른쪽 아래 작은 EmberFLIP 아이콘(포토샵 PSD처럼)
-    }
-    execFile('ie4uinit.exe', ['-show'], { windowsHide: true }, () => {}); // 탐색기 아이콘 새로 고침
-  })().catch(() => {});
+    if (!force && ext && ext.includes(ID) && cur && cur.includes(cmd) && thumbOk) return true; // 이미 이 위치로 등록됨
+    log(`등록 시작 (썸네일 DLL ${hasDll ? '있음' : '없음'})`);
+    const set = (key, val, name) => reg(['add', key, ...(name ? ['/v', name] : ['/ve']), '/t', 'REG_SZ', '/d', val, '/f']);
+    let ok = true;
+    const steps = [[K.ext, ID], [K.id, 'EmberFLIP 프로젝트'], [K.icon, icon], [K.cmd, cmd]];
+    if (hasDll) steps.push([K.clsid, 'EmberFLIP 썸네일'], [K.inproc, dll], [K.inproc, 'Apartment', 'ThreadingModel'],
+      [K.shx, THUMB_CLSID], [K.shxId, THUMB_CLSID],
+      [K.id, icon, 'TypeOverlay']); // 썸네일 오른쪽 아래 작은 EmberFLIP 아이콘(포토샵 PSD처럼)
+    for (const [key, val, name] of steps) if ((await set(key, val, name)) === null) ok = false;
+    // 탐색기에 '파일 연결이 바뀌었음'을 알림(SHChangeNotify SHCNE_ASSOCCHANGED). 안 하면 탐색기를 다시 시작할 때까지 예전 아이콘
+    const ps = "Add-Type -Namespace EmberFLIP -Name Shell -MemberDefinition '[DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int e, uint f, System.IntPtr a, System.IntPtr b);'; [EmberFLIP.Shell]::SHChangeNotify(0x08000000, 0x1000, [System.IntPtr]::Zero, [System.IntPtr]::Zero)";
+    await new Promise(res => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')],
+      { windowsHide: true }, err => { if (err) log(`탐색기 알림 실패: ${err.message}`); res(); }));
+    log(ok ? '등록 완료' : '일부 실패');
+    return ok;
+  })().catch(err => { log(`오류: ${err && err.stack || err}`); return false; }).then(ok => {
+    // 문제를 찾을 수 있게 결과를 남김: %APPDATA%\EmberFLIP\efl-register.log
+    if (logLines.length > 1) try { fs.appendFileSync(path.join(app.getPath('userData'), 'efl-register.log'), logLines.join('\n') + '\n'); } catch (_) {}
+    return ok;
+  });
 }
 
 app.on('second-instance', (_e, argv) => {
@@ -203,7 +215,7 @@ app.on('second-instance', (_e, argv) => {
   if (p) openFromOS(p);
   else if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
 });
-app.whenReady().then(() => {
+if (!REGISTER_ONLY) app.whenReady().then(() => {
   Menu.setApplicationMenu(NATIVE_MENU?Menu.buildFromTemplate([{role:'appMenu'}]):null); createWindow();
   // 화면을 다 불러온 뒤 기다리던 파일 열기 (업데이트로 화면을 다시 불러와도 남은 게 없으면 아무것도 안 함)
   win.webContents.on('did-finish-load', () => { pendingOpen.splice(0).forEach(openFromOS); });
