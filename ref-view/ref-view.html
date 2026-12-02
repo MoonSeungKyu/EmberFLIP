@@ -1,0 +1,1942 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>레퍼런스 뷰</title>
+<style>
+:root {
+  /* EmberFLIP 안의 '레퍼런스 뷰' 패널 (원본: GIF·WebP 보드).
+     화면 전체가 무한 보드(캔버스). 위쪽에 떠 있는 도구 묶음, 선택한 이미지 아래에 따라다니는 재생 패널,
+     오른쪽 아래 배율 표시. EmberFLIP과 같은 회색 테마 (파랑·주황 강조 없음). */
+  --board: #1a1a1c;
+  --panel: #232326;
+  --raised: #2e2e32;
+  --line: #3a3a3f;
+  --text: #f2f2f4;
+  --muted: #9a9aa1;
+  --accent: #a7a7a7;
+  --hi: #5d5d5d;
+  --danger: #ff453a;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo", "IBM Plex Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  --font-num: "SF Mono", ui-monospace, Menlo, "JetBrains Mono", Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--board); color: var(--text); font: 12.5px/1.45 var(--font-ui); user-select: none; -webkit-user-select: none; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#board { position: fixed; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+
+/* ---------- floating toolbar ---------- */
+.toolbar {
+  position: fixed; top: 6px; left: 6px; right: 6px; z-index: 10;
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; pointer-events: none;
+}
+.pill {
+  pointer-events: auto; display: flex; align-items: center; gap: 1px; padding: 2px;
+  background: rgba(35, 35, 38, .94); border: 1px solid var(--line); border-radius: 7px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .28);
+}
+.brand { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 6px; margin: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.brand-mark { width: 14px; height: 14px; border-radius: 3px; background:
+  linear-gradient(90deg, var(--accent) 0 30%, transparent 30% 40%, var(--accent) 40% 70%, transparent 70% 80%, var(--accent) 80%); }
+.tb {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 26px; min-width: 26px; padding: 0 8px; border: 0; border-radius: 5px;
+  background: transparent; cursor: pointer; white-space: nowrap; font-size: 12px;
+}
+.tb:hover:not(:disabled) { background: var(--raised); }
+.tb:disabled { opacity: .4; cursor: default; }
+.tb.primary { background: var(--hi); color: #fff; font-weight: 600; }
+.tb.primary:hover { background: #6a6a6a; }
+.tb[aria-pressed="true"] { background: rgba(255, 255, 255, .14); color: #fff; }
+.tb.icon { padding: 0; width: 28px; }
+.sep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; }
+svg.i { width: 15px; height: 15px; fill: currentColor; flex: none; }
+.lbl { color: var(--muted); font-size: 12px; padding: 0 4px 0 6px; white-space: nowrap; }
+select.tbsel { height: 28px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); padding: 0 4px; font-size: 12.5px; }
+.color-dot { position: relative; width: 28px; height: 28px; display: inline-grid; place-items: center; border-radius: 6px; cursor: pointer; }
+.color-dot:hover { background: var(--raised); }
+.color-dot i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #9ba0a9; box-shadow: 0 0 0 1px #111; background: var(--board); }
+.color-dot input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+/* ---------- Windows app: the toolbar becomes the window's own title bar ---------- */
+.doc-title { color: var(--muted); white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; padding: 0 6px 0 4px; font-size: 11.5px; }
+.doc-title:empty { display: none; }
+.doc-title .dot { color: var(--text); }
+.view-ctl { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+/* ---------- selection panel (HUD) ---------- */
+.hud {
+  position: fixed; left: 0; top: 0; z-index: 8; width: 400px; max-width: calc(100vw - 12px);
+  background: rgba(35, 35, 38, .97); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .4); padding: 8px 10px 10px;
+  transition: opacity .12s;
+}
+.hud[hidden] { display: none; }
+.hud.dim { opacity: .3; pointer-events: none; }
+.hud-row { display: flex; align-items: center; gap: 4px; }
+.hud-row + .hud-row { margin-top: 6px; }
+.hud-title { gap: 8px; min-height: 20px; }
+.hud-name { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.hud-meta { color: var(--muted); font: 11.5px var(--font-num); font-variant-numeric: tabular-nums; }
+.hud .tb.icon { width: 32px; height: 30px; border: 1px solid var(--line); background: var(--raised); }
+.hud .tb.icon:hover:not(:disabled) { border-color: #555a64; background: #30333a; }
+.hud .play[data-on="true"] { background: var(--hi); border-color: #7a7a7a; color: #fff; }
+.hud-frame { margin-left: 8px; font: 500 12.5px var(--font-num); font-variant-numeric: tabular-nums; }
+.hud-frame em { font-style: normal; color: var(--muted); font-weight: 400; }
+.hud-delay { flex: 1; color: var(--muted); font: 11.5px var(--font-num); text-align: right; white-space: nowrap; }
+.hud-delay .slow { color: var(--text); }
+.check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.check input { accent-color: var(--accent); margin: 0; }
+.speed-row label { color: var(--muted); font-size: 12px; margin-right: 4px; }
+.speed-row input[type="range"] { flex: 1; min-width: 60px; accent-color: var(--accent); }
+.speed-row output { min-width: 50px; text-align: right; font: 500 12.5px var(--font-num); font-variant-numeric: tabular-nums; cursor: pointer; border-radius: 4px; padding: 1px 3px; }
+.speed-row output:hover { background: var(--raised); }
+.chip {
+  height: 24px; min-width: 34px; padding: 0 6px; border-radius: 12px;
+  border: 1px solid var(--line); background: transparent; color: var(--muted); font: 11.5px var(--font-num); cursor: pointer;
+}
+.chip:hover { color: var(--text); border-color: #555a64; }
+.chip[aria-pressed="true"] { background: var(--hi); border-color: #7a7a7a; color: #fff; font-weight: 500; }
+.hud-tl { height: 22px; margin-top: 8px; border-radius: 4px; cursor: pointer; touch-action: none; }
+.hud-tl canvas { display: block; width: 100%; height: 100%; border-radius: 4px; }
+.hud-foot { margin-top: 8px; color: var(--muted); font: 11.5px var(--font-num); font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
+.hud-foot button { border: 1px solid var(--line); background: var(--raised); border-radius: 5px; padding: 1px 6px; cursor: pointer; font: inherit; color: var(--text); }
+.hud-foot button:hover { border-color: #555a64; }
+.hud.static .anim-only { display: none !important; }
+
+/* ---------- status corner, hints, menu, toast, empty ---------- */
+.corner { position: fixed; right: 6px; bottom: 6px; z-index: 9; display: flex; gap: 6px; }
+.corner .pill { font: 12px var(--font-num); font-variant-numeric: tabular-nums; }
+.corner .count { color: var(--muted); padding: 0 8px; }
+.hints {
+  position: fixed; left: 6px; bottom: 6px; z-index: 9; max-width: min(860px, calc(100vw - 150px));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 8px 6px 10px;
+  background: rgba(35, 35, 38, .9); border: 1px solid var(--line); border-radius: 9px; color: var(--muted); font-size: 12px;
+}
+.hints[hidden] { display: none; }
+kbd {
+  font: 11px var(--font-num); padding: 0 4px; margin-right: 3px;
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--raised); color: var(--text);
+}
+.hints .x { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; }
+.help {
+  position: fixed; right: 6px; top: calc(var(--bar-bottom, 46px) + 6px); z-index: 12; width: 380px; max-width: calc(100vw - 12px); max-height: calc(100% - var(--bar-bottom, 46px) - 70px); overflow: auto;
+  background: rgba(35, 35, 38, .98); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4);
+}
+.help[hidden] { display: none; }
+.help h2 { font-size: 13px; margin: 0 0 6px; color: var(--text); font-weight: 600; }
+.help h2:not(:first-child) { margin-top: 12px; }
+.help dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 12.5px; }
+.help dt { white-space: nowrap; }
+.help dd { margin: 0; color: var(--muted); }
+.menu {
+  position: fixed; z-index: 20; min-width: 200px; padding: 4px;
+  background: #2a2a2e; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, .45);
+}
+.menu[hidden] { display: none; }
+.menu button {
+  display: flex; width: 100%; justify-content: space-between; gap: 18px; align-items: center;
+  height: 28px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; cursor: pointer; text-align: left; font-size: 12.5px;
+}
+.menu button:hover, .menu button:focus-visible { background: var(--raised); outline: none; }
+.menu button span { color: var(--muted); font: 11px var(--font-num); }
+.menu button.danger { color: var(--danger); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+.toasts { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 30; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
+.toast {
+  max-width: min(560px, calc(100vw - 24px)); padding: 7px 12px; border-radius: 8px;
+  background: #2e2e32; border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0, 0, 0, .35); font-size: 12.5px;
+}
+.toast.err { border-color: rgba(255, 69, 58, .6); color: #ffb3a9; }
+.empty {
+  position: fixed; inset: 0; z-index: 5; display: none; place-content: center; justify-items: center; gap: 10px;
+  text-align: center; color: var(--muted); pointer-events: none; padding: 16px;
+}
+body.no-items .empty { display: grid; }
+.empty h2 { margin: 0; color: var(--text); font-size: 15px; font-weight: 600; text-wrap: balance; }
+.empty p { margin: 0 0 6px; }
+.empty .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: auto; }
+.empty .tb { border: 1px solid var(--line); background: var(--raised); height: 32px; padding: 0 14px; }
+.drop { position: fixed; inset: 0; z-index: 40; display: none; place-items: center; background: rgba(19, 20, 23, .55); border: 2px dashed var(--accent); font-size: 15px; font-weight: 600; pointer-events: none; }
+body.dragging .drop { display: grid; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body class="no-items">
+<canvas id="board" aria-label="이미지 보드"></canvas>
+
+<header class="toolbar">
+  <div class="pill" role="group" aria-label="레퍼런스 파일">
+    <button class="tb icon primary" id="addBtn" type="button" title="이미지 추가 (끌어다 놓기 · Ctrl+V도 돼요)" aria-label="이미지 추가">
+      <svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2h2v5h5v2H9v5H7V9H2V7h5z"/></svg>
+    </button>
+    <input type="file" id="fileInput" accept=".gif,.webp,.png,.apng,.jpg,.jpeg,.bmp,.tga,.avif,image/*" multiple hidden>
+    <input type="file" id="boardInput" accept=".gifboard,.json,application/json" hidden>
+    <button class="tb" id="openBtn" type="button" title="레퍼런스 파일 열기 (Ctrl+O) · .gifboard">열기</button>
+    <button class="tb" id="saveBtn" type="button" title="레퍼런스 파일 저장 (Ctrl+S) · 다른 이름으로 (Ctrl+Shift+S)">저장</button>
+    <span class="doc-title" id="docTitle"></span>
+  </div>
+  <div class="pill" role="group" aria-label="보기">
+    <button class="tb" id="fitBtn" type="button" title="모두 보기 (F)">맞춤</button>
+    <button class="tb" id="arrangeBtn" type="button" title="이미지를 겹치지 않게 줄 맞춰 정렬 (선택이 2개 이상이면 선택만)">정렬</button>
+    <button class="tb icon" id="undoBtn" type="button" title="되돌리기 (Ctrl+Z)" aria-label="되돌리기"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 1.5 7 6 11V8.2c3.4 0 5.6.9 7.2 3.3C12.7 7.6 10.4 5.5 6 5.1z"/></svg></button>
+    <button class="tb icon" id="redoBtn" type="button" title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3l4.5 4-4.5 4V8.2c-3.4 0-5.6.9-7.2 3.3C3.3 7.6 5.6 5.5 10 5.1z"/></svg></button>
+  </div>
+  <div class="pill" role="group" aria-label="모든 이미지 재생">
+    <button class="tb icon" id="playAll" type="button" title="모두 재생" aria-label="모두 재생"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11L13.5 8z"/></svg></button>
+    <button class="tb icon" id="pauseAll" type="button" title="모두 정지" aria-label="모두 정지"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3h3v10H4zM9 3h3v10H9z"/></svg></button>
+    <button class="tb icon" id="syncAll" type="button" title="모두 첫 프레임으로 맞추기 (재생 중이면 동시에 다시 시작)" aria-label="모두 첫 프레임으로 맞추기"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h2v10H2zM9 3v10L4 8zM15 3v10l-5-5z"/></svg></button>
+    <button class="tb icon" id="moreBtn" type="button" title="표시 설정 · 파일 메뉴" aria-label="메뉴" aria-haspopup="menu"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6.5h3v3H2zM6.5 6.5h3v3h-3zM11 6.5h3v3h-3z"/></svg></button>
+    <button class="tb icon" id="helpBtn" type="button" aria-pressed="false" title="조작법과 단축키 (?)" aria-label="조작법과 단축키">?</button>
+  </div>
+  <div class="view-ctl" aria-hidden="true">
+    <select id="backdropSel" tabindex="-1">
+      <option value="checker-dark">체커 (어둡게)</option>
+      <option value="checker-light">체커 (밝게)</option>
+      <option value="none">보드 색 그대로</option>
+      <option value="black">검정</option>
+      <option value="gray">50% 회색</option>
+      <option value="white">흰색</option>
+    </select>
+    <i id="boardSwatch"></i><input type="color" id="boardColor" value="#1a1a1c" tabindex="-1">
+    <button id="pixelBtn" type="button" aria-pressed="false" tabindex="-1"></button>
+    <button id="infoBtn" type="button" aria-pressed="false" tabindex="-1"></button>
+  </div>
+</header>
+
+<section class="hud" id="hud" hidden aria-label="선택한 이미지 재생">
+  <div class="hud-row hud-title"><span class="hud-name" id="hudName"></span><span class="hud-meta" id="hudCount"></span></div>
+  <div class="hud-row anim-only">
+    <button class="tb icon" type="button" data-act="first" aria-label="첫 프레임" title="첫 프레임 (Home)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h2v10H2zM9 3v10L4 8zM15 3v10l-5-5z"/></svg></button>
+    <button class="tb icon" type="button" data-act="prev" aria-label="이전 프레임" title="이전 프레임 (←)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3v10L4 8zM11.5 3h2v10h-2z"/></svg></button>
+    <button class="tb icon play" type="button" data-act="play" aria-label="재생" title="재생/정지 (Space)" data-on="false" id="hudPlay"></button>
+    <button class="tb icon" type="button" data-act="next" aria-label="다음 프레임" title="다음 프레임 (→)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h2v10h-2zM5.5 3v10L12 8z"/></svg></button>
+    <button class="tb icon" type="button" data-act="last" aria-label="마지막 프레임" title="마지막 프레임 (End)"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3v10l5-5zM7 3v10l5-5zM12 3h2v10h-2z"/></svg></button>
+    <span class="hud-frame" id="hudFrame"></span>
+    <span class="hud-delay" id="hudDelay"></span>
+  </div>
+  <div class="hud-row speed-row anim-only">
+    <label for="hudSpeed">속도</label>
+    <input type="range" id="hudSpeed" min="-3.3219" max="3" step="0.01" value="0">
+    <output for="hudSpeed" id="hudSpeedOut" title="누르면 1×로 되돌립니다">1.00×</output>
+    <span id="hudChips"></span>
+    <label class="check" for="hudLoop" style="margin-left:4px"><input type="checkbox" id="hudLoop" checked>반복</label>
+  </div>
+  <div class="hud-tl anim-only" id="hudTl" role="slider" tabindex="0" aria-label="프레임 위치" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1"><canvas></canvas></div>
+  <div class="hud-foot">
+    <span>크기 <button type="button" id="hudScale" title="원본 크기(100%)로 (R)">100%</button></span>
+    <span id="hudOnScreen"></span>
+    <span id="hudInfo"></span>
+  </div>
+</section>
+
+<div class="corner">
+  <div class="pill"><span class="count" id="countLbl">0개</span><button class="tb" id="zoomBtn" type="button" title="화면 배율. 누르면 100% (0)">100%</button></div>
+</div>
+
+<div class="hints" id="hints" hidden>
+  <button class="x" type="button" id="hideHints" aria-label="도움말 줄 숨기기" title="숨기기">×</button>
+  <span><kbd>휠</kbd>확대/축소</span>
+  <span><kbd>Space</kbd>+드래그·가운데 드래그 이동</span>
+  <span><kbd>모서리</kbd>크기 (<kbd>Shift</kbd> 배율 맞춤)</span>
+  <span><kbd>더블클릭</kbd>맞춰 보기</span>
+  <span><kbd>우클릭</kbd>메뉴</span>
+  <span><kbd>?</kbd>단축키</span>
+</div>
+
+<aside class="help" id="help" hidden aria-label="조작법">
+  <h2>화면</h2>
+  <dl>
+    <dt><kbd>휠</kbd> / 핀치</dt><dd>커서 위치 기준 확대·축소</dd>
+    <dt>가운데·오른쪽 드래그</dt><dd>화면 이동 (<kbd>Space</kbd>+드래그도 가능)</dd>
+    <dt><kbd>F</kbd></dt><dd>선택한 이미지에 맞춰 보기, 선택이 없으면 모두 보기</dd>
+    <dt>빈 곳 더블클릭</dt><dd>모두 보기</dd>
+    <dt><kbd>0</kbd></dt><dd>화면 배율 100% (실제 픽셀)</dd>
+    <dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>화면 확대·축소</dd>
+  </dl>
+  <h2>이미지</h2>
+  <dl>
+    <dt>클릭 / 빈 곳 드래그</dt><dd>선택 / 영역 선택 (<kbd>Shift</kbd>·<kbd>Ctrl</kbd>로 추가)</dd>
+    <dt>드래그</dt><dd>이동</dd>
+    <dt>모서리 드래그</dt><dd>크기 조절. <kbd>Shift</kbd> 50%·100%·200% 같은 배율에 맞춤, <kbd>Alt</kbd> 가운데 기준</dd>
+    <dt>이미지 더블클릭</dt><dd>그 이미지에 맞춰 보기</dd>
+    <dt><kbd>R</kbd></dt><dd>원본 크기(100%)로</dd>
+    <dt><kbd>H</kbd></dt><dd>좌우 반전</dd>
+    <dt><kbd>Delete</kbd></dt><dd>삭제</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>A</kbd></dt><dd>모두 선택 (<kbd>Esc</kbd> 해제)</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd></dt><dd>되돌리기 (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> 다시 실행)</dd>
+  </dl>
+  <h2>재생 (선택한 이미지, 없으면 전체)</h2>
+  <dl>
+    <dt><kbd>Space</kbd></dt><dd>재생/정지 (누르고 끌면 화면 이동)</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>1프레임 (<kbd>Shift</kbd> 10프레임)</dd>
+    <dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>첫 / 마지막 프레임</dd>
+    <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>속도 낮춤 / 높임</dd>
+    <dt><kbd>1</kbd></dt><dd>1× 속도</dd>
+    <dt><kbd>I</kbd></dt><dd>이름·프레임 번호 표시</dd>
+  </dl>
+  <h2>파일</h2>
+  <dl>
+    <dt>끌어다 놓기 / <kbd>Ctrl</kbd>+<kbd>V</kbd></dt><dd>놓은 자리에 추가 (GIF, WebP, PNG·APNG, JPG, BMP, TGA, AVIF)</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd></dt><dd>레퍼런스 파일(.gifboard) 저장 / 열기. 이미지까지 한 파일에 담겨서 여러 EmberFLIP 프로젝트에서 같이 쓸 수 있어요</dd>
+    <dt><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></dt><dd>다른 이름으로 저장</dd>
+    <dt>메뉴 <b>⋯</b></dt><dd>새 레퍼런스, 투명 영역 배경, 보드 색, 보간 끄기, 정보 표시</dd>
+  </dl>
+  <h2>EmberFLIP 안에서</h2>
+  <dl>
+    <dt>패널</dt><dd>창 메뉴 › 레퍼런스 뷰. 탭을 끌어 붙이거나 떠 있는 창·앱 밖 창(다른 모니터)으로 꺼낼 수 있어요</dd>
+    <dt>단축키</dt><dd>이 패널을 누른 뒤에는 단축키가 레퍼런스 뷰에 적용돼요. 그림 패널을 누르면 다시 EmberFLIP 단축키</dd>
+    <dt>기억</dt><dd>마지막으로 보던 레퍼런스는 프로젝트와 따로 기억돼서, 다른 프로젝트를 열어도 그대로 남아요</dd>
+  </dl>
+</aside>
+
+<div class="menu" id="menu" role="menu" hidden></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="empty" id="empty">
+  <h2>레퍼런스 이미지를 끌어다 놓으세요</h2>
+  <p>GIF·WebP 애니메이션과 PNG·JPG·BMP·TGA 이미지를 놓은 자리에 붙여요.<br>붙여넣기(Ctrl+V)로 화면 캡처도 바로 올릴 수 있어요.</p>
+  <div class="row"><button class="tb" type="button" id="emptyAdd">파일 추가</button><button class="tb" type="button" id="emptyOpen">레퍼런스 열기</button></div>
+</div>
+<div class="drop" aria-hidden="true">놓은 자리에 추가됩니다</div>
+
+<script>
+(() => {
+'use strict';
+/* =====================================================================
+   GIF decoder: LZW, interlace, local colour tables, transparency,
+   disposal 0/1 (keep), 2 (clear rect to transparent), 3 (restore previous).
+   ===================================================================== */
+function skipSubBlocks(v, p) {
+  while (p < v.length) { const len = v[p++]; if (len === 0) break; p += len; }
+  return p;
+}
+
+function parseGif(v) {
+  if (v.length < 13 || v[0] !== 0x47 || v[1] !== 0x49 || v[2] !== 0x46) throw new Error('GIF 헤더가 올바르지 않습니다.');
+  let p = 6;
+  let W = v[p] | (v[p + 1] << 8), H = v[p + 2] | (v[p + 3] << 8);
+  const packed = v[p + 4];
+  p += 7;
+  let gct = null;
+  if (packed & 0x80) { const n = 2 << (packed & 7); gct = v.subarray(p, p + 3 * n); p += 3 * n; }
+  const frames = [];
+  let gce = null, loop = null;
+  while (p < v.length) {
+    const b = v[p++];
+    if (b === 0x3B) break;                        // trailer
+    if (b === 0x21) {                             // extension
+      const label = v[p++];
+      if (label === 0xF9) {                       // graphic control extension
+        const size = v[p], pk = v[p + 1];
+        gce = { disposal: (pk >> 2) & 7, transparent: (pk & 1) ? v[p + 4] : -1, delay: (v[p + 2] | (v[p + 3] << 8)) * 10 };
+        p = skipSubBlocks(v, p + 1 + size);
+      } else if (label === 0xFF) {                // application extension
+        const size = v[p];
+        let id = '';
+        for (let i = 0; i < size; i++) id += String.fromCharCode(v[p + 1 + i]);
+        p += 1 + size;
+        if ((id === 'NETSCAPE2.0' || id === 'ANIMEXTS1.0') && v[p] >= 3 && v[p + 1] === 1) loop = v[p + 2] | (v[p + 3] << 8);
+        p = skipSubBlocks(v, p);
+      } else {
+        p = skipSubBlocks(v, p);
+      }
+    } else if (b === 0x2C) {                      // image descriptor
+      if (p + 9 > v.length) break;
+      const x = v[p] | (v[p + 1] << 8), y = v[p + 2] | (v[p + 3] << 8);
+      const w = v[p + 4] | (v[p + 5] << 8), h = v[p + 6] | (v[p + 7] << 8);
+      const pk = v[p + 8];
+      p += 9;
+      let lct = null;
+      if (pk & 0x80) { const n = 2 << (pk & 7); lct = v.subarray(p, p + 3 * n); p += 3 * n; }
+      const minCode = v[p++];
+      let total = 0, q = p;
+      while (q < v.length) { const len = v[q]; if (len === 0) { q++; break; } total += len; q += 1 + len; }
+      const data = new Uint8Array(total);
+      let o = 0; q = p;
+      while (q < v.length) {
+        const len = v[q]; if (len === 0) { q++; break; }
+        data.set(v.subarray(q + 1, Math.min(q + 1 + len, v.length)), o); o += len; q += 1 + len;
+      }
+      p = q;
+      frames.push({
+        x, y, w, h, table: lct || gct, interlaced: !!(pk & 0x40), minCode, data,
+        disposal: gce ? gce.disposal : 0, transparent: gce ? gce.transparent : -1, delay: gce ? gce.delay : 0
+      });
+      gce = null;
+    } else {
+      break;                                      // unknown block: stop like browsers do
+    }
+  }
+  if (!W || !H) { W = frames[0] ? frames[0].x + frames[0].w : 0; H = frames[0] ? frames[0].y + frames[0].h : 0; }
+  return { W, H, loop, frames };
+}
+
+function lzwDecode(minCodeSize, data, npix) {
+  const out = new Uint8Array(npix);
+  if (minCodeSize < 1 || minCodeSize > 11) return out;
+  const MAX = 4096;
+  const prefix = new Uint16Array(MAX), suffix = new Uint8Array(MAX), stack = new Uint8Array(MAX + 1);
+  const clear = 1 << minCodeSize, eoi = clear + 1;
+  for (let i = 0; i < clear; i++) suffix[i] = i;
+  let codeSize = minCodeSize + 1, codeMask = (1 << codeSize) - 1, avail = clear + 2;
+  let old = -1, first = 0, datum = 0, bits = 0, pos = 0, op = 0, top = 0;
+  const len = data.length;
+  while (op < npix) {
+    if (top === 0) {
+      if (bits < codeSize) {
+        if (pos >= len) break;
+        datum |= data[pos++] << bits; bits += 8;
+        continue;
+      }
+      let code = datum & codeMask;
+      datum >>>= codeSize; bits -= codeSize;
+      if (code === clear) { codeSize = minCodeSize + 1; codeMask = (1 << codeSize) - 1; avail = clear + 2; old = -1; continue; }
+      if (code === eoi) break;
+      if (old === -1) {
+        if (code >= clear) break;
+        out[op++] = suffix[code]; old = code; first = code;
+        continue;
+      }
+      if (code > avail) break;
+      const inCode = code;
+      if (code === avail) { stack[top++] = first; code = old; }
+      while (code > eoi) { stack[top++] = suffix[code]; code = prefix[code]; }
+      first = suffix[code];
+      stack[top++] = first;
+      if (avail < MAX) {
+        prefix[avail] = old; suffix[avail] = first; avail++;
+        if ((avail & codeMask) === 0 && avail < MAX) { codeSize++; codeMask += avail; }
+      }
+      old = inCode;
+    }
+    out[op++] = stack[--top];
+  }
+  return out;
+}
+
+function interlaceRows(h) {
+  const rows = new Uint32Array(h);
+  let k = 0;
+  for (const [start, step] of [[0, 8], [4, 8], [2, 4], [1, 2]]) for (let r = start; r < h; r += step) rows[k++] = r;
+  return rows;
+}
+
+async function decodeGif(bytes, onProgress) {
+  const g = parseGif(bytes);
+  const { W, H, frames } = g;
+  if (!frames.length) throw new Error('GIF 안에 이미지 프레임이 없습니다.');
+  guardMemory(W, H, frames.length);
+  const buf = new Uint8ClampedArray(W * H * 4);
+  let saved = null, prev = null;
+  const out = [];
+  const gray = new Uint8Array(768); for (let i = 0; i < 256; i++) gray[i * 3] = gray[i * 3 + 1] = gray[i * 3 + 2] = i;
+  let lastYield = performance.now();
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i];
+    if (prev) {
+      if (prev.disposal === 2) clearRect(buf, W, H, prev.x, prev.y, prev.w, prev.h);
+      else if (prev.disposal === 3 && saved) buf.set(saved);
+    }
+    if (f.disposal === 3) saved = buf.slice();
+    const idx = lzwDecode(f.minCode, f.data, f.w * f.h);
+    const tbl = f.table || gray, tlen = tbl.length, trans = f.transparent;
+    const rows = f.interlaced ? interlaceRows(f.h) : null;
+    for (let k = 0; k < f.h; k++) {
+      const ry = f.y + (rows ? rows[k] : k);
+      if (ry >= H) continue;
+      let si = k * f.w, di = (ry * W + f.x) * 4;
+      const cols = Math.min(f.w, W - f.x);
+      for (let c = 0; c < cols; c++, si++, di += 4) {
+        const ci = idx[si];
+        if (ci === trans) continue;
+        const t = ci * 3;
+        if (t + 2 >= tlen) continue;
+        buf[di] = tbl[t]; buf[di + 1] = tbl[t + 1]; buf[di + 2] = tbl[t + 2]; buf[di + 3] = 255;
+      }
+    }
+    out.push({ bitmap: await createImageBitmap(new ImageData(buf.slice(), W, H)), delay: f.delay });
+    prev = f;
+    if (onProgress && performance.now() - lastYield > 30) { onProgress((i + 1) / frames.length); await nextTick(); lastYield = performance.now(); }
+  }
+  return { width: W, height: H, loop: g.loop, frames: out };
+}
+
+function clearRect(buf, W, H, x, y, w, h) {
+  const x1 = Math.min(W, x + w), y1 = Math.min(H, y + h);
+  for (let r = y; r < y1; r++) buf.fill(0, (r * W + x) * 4, (r * W + x1) * 4);
+}
+
+/* =====================================================================
+   Animated WebP: parse RIFF, rebuild each ANMF frame as a still WebP,
+   decode with the browser's own WebP decoder, then composite with the
+   frame's offset, blend (alpha-blend / overwrite) and dispose flags.
+   ===================================================================== */
+function fourcc(v, p) { return String.fromCharCode(v[p], v[p + 1], v[p + 2], v[p + 3]); }
+function u24(v, p) { return v[p] | (v[p + 1] << 8) | (v[p + 2] << 16); }
+function u32(v, p) { return (v[p] | (v[p + 1] << 8) | (v[p + 2] << 16) | (v[p + 3] << 24)) >>> 0; }
+
+function parseWebp(v) {
+  if (v.length < 20 || fourcc(v, 0) !== 'RIFF' || fourcc(v, 8) !== 'WEBP') throw new Error('WebP 헤더가 올바르지 않습니다.');
+  const end = Math.min(v.length, 8 + u32(v, 4));
+  let p = 12, W = 0, H = 0, loop = null, animated = false;
+  const frames = [];
+  while (p + 8 <= end) {
+    const id = fourcc(v, p), size = u32(v, p + 4), d = p + 8;
+    const next = d + size + (size & 1);
+    if (id === 'VP8X') { animated = !!(v[d] & 0x02); W = u24(v, d + 4) + 1; H = u24(v, d + 7) + 1; }
+    else if (id === 'ANIM') { loop = v[d + 4] | (v[d + 5] << 8); }
+    else if (id === 'ANMF') {
+      const fend = Math.min(d + size, end);
+      const f = {
+        x: u24(v, d) * 2, y: u24(v, d + 3) * 2, w: u24(v, d + 6) + 1, h: u24(v, d + 9) + 1,
+        delay: u24(v, d + 12), blend: !(v[d + 15] & 0x02), disposeBg: !!(v[d + 15] & 0x01), alph: null, img: null
+      };
+      let q = d + 16;
+      while (q + 8 <= fend) {
+        const sid = fourcc(v, q), ss = u32(v, q + 4);
+        const chunk = { start: q, size: ss };
+        if (sid === 'ALPH') f.alph = chunk;
+        else if (sid === 'VP8 ' || sid === 'VP8L') { f.img = chunk; f.imgId = sid; }
+        q += 8 + ss + (ss & 1);
+      }
+      frames.push(f);
+    }
+    p = next;
+  }
+  return { W, H, loop, animated, frames };
+}
+
+function copyChunk(v, c) {
+  const n = 8 + c.size, padded = n + (c.size & 1);
+  const out = new Uint8Array(padded);
+  out.set(v.subarray(c.start, Math.min(c.start + n, v.length)));
+  return out;
+}
+
+function frameAsWebp(v, f) {
+  if (!f.img) throw new Error('이미지 데이터가 없는 프레임이 있습니다.');
+  const parts = [];
+  if (f.alph && f.imgId === 'VP8 ') {
+    const x = new Uint8Array(18);
+    x.set([0x56, 0x50, 0x38, 0x58, 10, 0, 0, 0, 0x10]);
+    const w1 = f.w - 1, h1 = f.h - 1;
+    x[12] = w1 & 255; x[13] = (w1 >> 8) & 255; x[14] = (w1 >> 16) & 255;
+    x[15] = h1 & 255; x[16] = (h1 >> 8) & 255; x[17] = (h1 >> 16) & 255;
+    parts.push(x, copyChunk(v, f.alph));
+  }
+  parts.push(copyChunk(v, f.img));
+  const body = parts.reduce((s, a) => s + a.length, 0);
+  const head = new Uint8Array(12);
+  head.set([0x52, 0x49, 0x46, 0x46]);
+  const sz = body + 4;
+  head[4] = sz & 255; head[5] = (sz >> 8) & 255; head[6] = (sz >> 16) & 255; head[7] = (sz >>> 24) & 255;
+  head.set([0x57, 0x45, 0x42, 0x50], 8);
+  return new Blob([head, ...parts], { type: 'image/webp' });
+}
+
+async function decodeWebp(bytes, onProgress) {
+  const info = parseWebp(bytes);
+  if (!info.frames.length) {
+    // still image: let the browser decode the whole file
+    let bmp;
+    try { bmp = await createImageBitmap(new Blob([bytes], { type: 'image/webp' })); }
+    catch (e) { throw new Error('이 브라우저가 WebP 이미지를 해석하지 못했습니다.'); }
+    return { width: bmp.width, height: bmp.height, loop: null, frames: [{ bitmap: bmp, delay: 0 }] };
+  }
+  const W = info.W, H = info.H;
+  guardMemory(W, H, info.frames.length);
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  const out = [];
+  const n = info.frames.length, BATCH = 6;
+  let prev = null;
+  for (let s = 0; s < n; s += BATCH) {
+    const group = info.frames.slice(s, s + BATCH);
+    const bitmaps = await Promise.all(group.map((f, j) =>
+      createImageBitmap(frameAsWebp(bytes, f)).catch(() => { throw new Error(`WebP ${s + j + 1}번째 프레임을 해석하지 못했습니다.`); })));
+    for (let j = 0; j < group.length; j++) {
+      const f = group[j];
+      if (prev && prev.disposeBg) ctx.clearRect(prev.x, prev.y, prev.w, prev.h);
+      if (!f.blend) ctx.clearRect(f.x, f.y, f.w, f.h);
+      ctx.drawImage(bitmaps[j], f.x, f.y);
+      bitmaps[j].close();
+      out.push({ bitmap: await createImageBitmap(cv), delay: f.delay });
+      prev = f;
+    }
+    if (onProgress) onProgress(Math.min(n, s + BATCH) / n);
+  }
+  return { width: W, height: H, loop: info.loop, frames: out };
+}
+
+function guardMemory(W, H, n) {
+  const bytes = W * H * 4 * n;
+  if (bytes > 3e9) throw new Error(`${W}×${H} 크기 ${n}프레임은 풀어 놓으면 약 ${(bytes / 1e9).toFixed(1)} GB라서 열지 않았습니다.`);
+}
+function nextTick() { return new Promise(r => setTimeout(r, 0)); }
+
+function sniff(b) {
+  if (b.length >= 6 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return 'gif';
+  if (b.length >= 12 && fourcc(b, 0) === 'RIFF' && fourcc(b, 8) === 'WEBP') return 'webp';
+  return null;
+}
+
+
+/* =====================================================================
+   Still images and other formats
+   PNG/JPG/BMP/AVIF: the browser's own decoders. APNG and animated AVIF:
+   ImageDecoder, which hands back fully composited frames. TGA: decoded here.
+   ===================================================================== */
+const MIME = { png: 'image/png', jpeg: 'image/jpeg', bmp: 'image/bmp', avif: 'image/avif', tga: 'image/x-tga' };
+const FORMAT_LIST = 'GIF, WebP, PNG, JPG, BMP, TGA, AVIF';
+
+function ftypBrands(b) {
+  if (b.length < 16 || fourcc(b, 4) !== 'ftyp') return [];
+  const size = Math.min(u32be(b, 0), b.length, 256), out = [fourcc(b, 8)];
+  for (let p = 16; p + 4 <= size; p += 4) out.push(fourcc(b, p));
+  return out;
+}
+function u32be(b, p) { return ((b[p] << 24) | (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3]) >>> 0; }
+function looksLikeTga(b) {
+  if (b.length < 18) return false;
+  if (b.length >= 26 && String.fromCharCode(...b.subarray(b.length - 18, b.length - 2)) === 'TRUEVISION-XFILE') return true;
+  return false;
+}
+function sniffAny(b, name) {
+  const k = sniff(b);
+  if (k) return k;
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'png';
+  if (b.length >= 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'jpeg';
+  if (b.length >= 26 && b[0] === 0x42 && b[1] === 0x4D) return 'bmp';
+  const brands = ftypBrands(b);
+  if (brands.includes('avif') || brands.includes('avis')) return 'avif';
+  if (/\.tga$/i.test(name || '') || looksLikeTga(b)) return 'tga';
+  return null;
+}
+function isApng(b) {
+  // an acTL chunk before the first IDAT marks an animated PNG
+  let p = 8;
+  while (p + 8 <= b.length) {
+    const len = u32be(b, p), type = fourcc(b, p + 4);
+    if (type === 'acTL') return true;
+    if (type === 'IDAT') return false;
+    p += 12 + len;
+  }
+  return false;
+}
+
+async function decodeStill(bytes, type) {
+  let bmp;
+  try { bmp = await createImageBitmap(new Blob([bytes], { type })); }
+  catch (e) { throw new Error('이미지를 해석하지 못했습니다. 파일이 손상되었거나 이 브라우저가 읽지 못하는 형식입니다.'); }
+  try { guardMemory(bmp.width, bmp.height, 1); } catch (e) { bmp.close(); throw e; }
+  return { width: bmp.width, height: bmp.height, loop: null, frames: [{ bitmap: bmp, delay: 0 }] };
+}
+
+async function decodeWithImageDecoder(bytes, type) {
+  if (typeof ImageDecoder === 'undefined' || !(await ImageDecoder.isTypeSupported(type))) return null;
+  const dec = new ImageDecoder({ data: bytes, type });
+  const frames = [];
+  try {
+    await dec.tracks.ready;
+    const tr = dec.tracks.selectedTrack;
+    await dec.completed;
+    const n = tr.frameCount;
+    for (let i = 0; i < n; i++) {
+      const { image } = await dec.decode({ frameIndex: i });
+      if (i === 0) guardMemory(image.displayWidth, image.displayHeight, n);
+      frames.push({ bitmap: await createImageBitmap(image), delay: Math.round((image.duration || 0) / 1000) });
+      image.close();
+    }
+    const rep = tr.repetitionCount;
+    const f0 = frames[0].bitmap;
+    return { width: f0.width, height: f0.height, loop: n > 1 ? (rep === Infinity ? 0 : rep) : null, frames };
+  } catch (e) {
+    frames.forEach(f => f.bitmap.close());
+    throw e;
+  } finally {
+    dec.close();
+  }
+}
+
+function decodeTga(b) {
+  if (b.length < 18) throw new Error('TGA 헤더가 올바르지 않습니다.');
+  const idLen = b[0], cmType = b[1], type = b[2];
+  const cmFirst = b[3] | (b[4] << 8), cmLen = b[5] | (b[6] << 8), cmDepth = b[7];
+  const w = b[12] | (b[13] << 8), h = b[14] | (b[15] << 8), depth = b[16], desc = b[17];
+  const rle = type >= 9, base = rle ? type - 8 : type;          // 1 colour-mapped, 2 true colour, 3 grey
+  if (![1, 2, 3].includes(base) || !w || !h || ![8, 15, 16, 24, 32].includes(depth)) throw new Error(`지원하지 않는 TGA 형식입니다. (종류 ${type}, ${depth}비트)`);
+  guardMemory(w, h, 1);
+  let p = 18 + idLen;
+  let cmap = null, cmBpp = 0;
+  if (cmType === 1) { cmBpp = Math.ceil(cmDepth / 8); cmap = b.subarray(p, p + cmLen * cmBpp); p += cmLen * cmBpp; }
+  const bpp = Math.ceil(depth / 8), npx = w * h;
+  let px;
+  if (rle) {
+    px = new Uint8Array(npx * bpp);
+    let o = 0;
+    while (o < px.length && p < b.length) {
+      const c = b[p++], count = (c & 0x7f) + 1;
+      if (c & 0x80) {
+        const v = b.subarray(p, p + bpp); p += bpp;
+        for (let i = 0; i < count && o < px.length; i++, o += bpp) px.set(v, o);
+      } else {
+        const len = Math.min(count * bpp, px.length - o);
+        px.set(b.subarray(p, p + len), o);
+        o += len; p += count * bpp;
+      }
+    }
+  } else {
+    px = b.subarray(p, p + npx * bpp);
+    if (px.length < npx * bpp) { const full = new Uint8Array(npx * bpp); full.set(px); px = full; }
+  }
+  const alphaBits = desc & 0x0f;
+  // true-colour value at src[i] with the given bit depth -> [r, g, b, a]
+  const colour = (src, i, d) => {
+    if (d === 32) return [src[i + 2], src[i + 1], src[i], src[i + 3]];
+    if (d === 24) return [src[i + 2], src[i + 1], src[i], 255];
+    const v = src[i] | (src[i + 1] << 8);
+    const a = d === 16 && alphaBits ? (v & 0x8000 ? 255 : 0) : 255;
+    return [((v >> 10) & 31) * 255 / 31 + .5 | 0, ((v >> 5) & 31) * 255 / 31 + .5 | 0, (v & 31) * 255 / 31 + .5 | 0, a];
+  };
+  const out = new Uint8ClampedArray(npx * 4);
+  const fromTop = !!(desc & 0x20), fromRight = !!(desc & 0x10);
+  let anyAlpha = false;
+  for (let y = 0; y < h; y++) {
+    const dy = fromTop ? y : h - 1 - y;
+    for (let x = 0; x < w; x++) {
+      const si = (y * w + x) * bpp, di = (dy * w + (fromRight ? w - 1 - x : x)) * 4;
+      let c;
+      if (base === 3) c = [px[si], px[si], px[si], bpp === 2 ? px[si + 1] : 255];
+      else if (base === 1) {
+        const idx = (bpp === 1 ? px[si] : px[si] | (px[si + 1] << 8)) - cmFirst;
+        c = cmap && idx >= 0 && idx < cmLen ? (cmDepth === 8 ? [cmap[idx], cmap[idx], cmap[idx], 255] : colour(cmap, idx * cmBpp, cmDepth)) : [0, 0, 0, 255];
+      } else c = colour(px, si, depth);
+      out[di] = c[0]; out[di + 1] = c[1]; out[di + 2] = c[2]; out[di + 3] = c[3];
+      if (c[3]) anyAlpha = true;
+    }
+  }
+  // some tools write 32-bit TGAs whose alpha is all zero; show those opaque instead of invisible
+  if (!anyAlpha) for (let i = 3; i < out.length; i += 4) out[i] = 255;
+  return createImageBitmap(new ImageData(out, w, h)).then(bmp => ({ width: w, height: h, loop: null, frames: [{ bitmap: bmp, delay: 0 }] }));
+}
+
+async function decodeAny(bytes, name) {
+  const kind = sniffAny(bytes, name);
+  if (!kind) throw new Error(`지원하지 않는 형식입니다. ${FORMAT_LIST} 파일을 열 수 있습니다.`);
+  if (kind === 'gif') return { kind, res: await decodeGif(bytes) };
+  if (kind === 'webp') return { kind, res: await decodeWebp(bytes) };
+  if (kind === 'tga') return { kind, res: await decodeTga(bytes) };
+  const animated = (kind === 'png' && isApng(bytes)) || (kind === 'avif' && ftypBrands(bytes).includes('avis'));
+  if (animated) {
+    try { const r = await decodeWithImageDecoder(bytes, MIME[kind]); if (r) return { kind, res: r }; }
+    catch (e) { console.warn('animated decode failed, showing the first frame', e); }
+  }
+  return { kind, res: await decodeStill(bytes, MIME[kind]) };
+}
+
+/* =====================================================================
+   Board
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const dprNow = () => window.devicePixelRatio || 1;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const effDelay = d => (d <= 10 ? 100 : d);   // browsers play 0–10 ms frame delays at 100 ms
+const SPEED_MIN = 0.1, SPEED_MAX = 8;
+const LADDER = [0.1, 0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
+const CHIPS = [0.25, 0.5, 1, 2];
+const Z_MIN = 0.02, Z_MAX = 64;
+const Z_STEPS = [0.02, 0.05, 0.1, 0.125, 0.25, 1 / 3, 0.5, 2 / 3, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
+const SNAP_SCALES = [1 / 8, 1 / 4, 1 / 3, 1 / 2, 2 / 3, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 16];
+const ACCENT = '#e6e6e6';
+const SVG = {
+  play: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11L13.5 8z"/></svg>',
+  pause: '<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3h3v10H4zM9 3h3v10H9z"/></svg>'
+};
+const esc = s => s.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+const fmtSpeed = s => s.toFixed(2) + '×';
+const fmtMs = ms => (ms >= 100 ? Math.round(ms) : Math.round(ms * 10) / 10) + ' ms';
+const fmtPct = r => (r * 100 < 10 ? (r * 100).toFixed(1) : String(Math.round(r * 100))) + '%';
+const fmtFps = f => (Math.abs(f - Math.round(f)) < 0.05 ? String(Math.round(f)) : f.toFixed(2));
+
+const board = $('#board');
+const ctx = board.getContext('2d');
+// EmberFLIP이 iframe에 붙여 주는 연결 (저장·자동 기억·패널 옮길 때 내용 유지). 혼자 열면 null
+const HOST = (() => {
+  const pick = f => { try { return f(); } catch (e) { return null; } };
+  return pick(() => window.frameElement && window.frameElement.__refHost) || pick(() => window.parent !== window && window.parent.__emberRefHost) ||
+    pick(() => window.parent.opener && window.parent.opener.__emberRefHost) || null;
+})();
+let boardPath = null, boardName = null, boardHandle = null, dirty = false;
+function updateTitle() {
+  const el = document.getElementById('docTitle');
+  if (!el) return;
+  const nm = boardName ? boardName.replace(/\.gifboard(\.json)?$|\.json$/i, '') : (S.items.length ? '저장 안 함' : '');
+  el.innerHTML = nm ? `${esc(nm)}${dirty ? ' <span class="dot" title="저장하지 않은 변경 내용">●</span>' : ''}` : '';
+  el.title = boardPath || boardName || '';
+}
+function setDirty(v) {
+  dirty = v;
+  updateTitle();
+  if (HOST && HOST.changed) HOST.changed();
+}
+const markDirty = () => { if (!dirty) setDirty(true); };
+
+// camera: cam.x/cam.y = world point at the screen's top-left, cam.z = device pixels per world unit
+// (world unit = one source pixel at item scale 1, so z = 1 and scale = 1 means 1:1 pixels on screen)
+const S = {
+  items: [], sel: new Set(), primary: null, cam: { x: 0, y: 0, z: 1 },
+  backdrop: 'checker-dark', boardColor: '#1f2023', pixelated: false, info: false, dirty: true
+};
+const allItems = new Set();
+let W = 0, H = 0, DPR = 1, uid = 0;
+
+const k = () => S.cam.z / DPR;                       // CSS px per world unit
+let BAR = 48;                                         // bottom edge of the top toolbar / title bar, in CSS px
+new ResizeObserver(() => {
+  BAR = Math.round($('.toolbar').getBoundingClientRect().bottom);
+  document.documentElement.style.setProperty('--bar-bottom', BAR + 'px');
+  S.dirty = true;
+}).observe($('.toolbar'));
+const toSX = wx => (wx - S.cam.x) * k();
+const toSY = wy => (wy - S.cam.y) * k();
+const toWX = sx => sx / k() + S.cam.x;
+const toWY = sy => sy / k() + S.cam.y;
+const iw = it => it.w * it.scale;
+const ih = it => it.h * it.scale;
+
+function resize() {
+  const oldK = W ? k() : 0, cx = W ? toWX(W / 2) : 0, cy = W ? toWY(H / 2) : 0;
+  DPR = dprNow(); W = window.innerWidth; H = window.innerHeight;
+  board.width = Math.round(W * DPR); board.height = Math.round(H * DPR);
+  if (oldK) {   // keep the same world point in the middle of the window
+    S.cam.x = cx - (W / 2) / k(); S.cam.y = cy - (H / 2) / k();
+  }
+  pattern = null;
+  sizeHudTimeline();
+  S.dirty = true;
+}
+window.addEventListener('resize', resize);
+
+/* ---------- items ---------- */
+const newBid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+function makeItem(name, kind, res, bytes) {
+  const it = {
+    id: ++uid, bid: newBid(), name, kind, bytes, w: res.width, h: res.height,
+    frames: res.frames.map(f => f.bitmap), raw: res.frames.map(f => f.delay), loopInfo: res.loop,
+    x: 0, y: 0, scale: 1, flip: false, idx: 0, acc: 0, playing: false, speed: 1, loop: true
+  };
+  it.n = it.frames.length;
+  it.delays = it.raw.map(effDelay);
+  it.cum = new Float64Array(it.n + 1);
+  for (let i = 0; i < it.n; i++) it.cum[i + 1] = it.cum[i] + it.delays[i];
+  it.total = it.cum[it.n];
+  it.playing = it.n > 1;
+  return it;
+}
+const selected = () => S.items.filter(it => S.sel.has(it));
+const targets = () => { const s = selected(); return s.length ? s : S.items.slice(); };
+function bboxOf(list) {
+  if (!list.length) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const it of list) { x0 = Math.min(x0, it.x); y0 = Math.min(y0, it.y); x1 = Math.max(x1, it.x + iw(it)); y1 = Math.max(y1, it.y + ih(it)); }
+  return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+}
+function hitItem(sx, sy) {
+  const wx = toWX(sx), wy = toWY(sy);
+  for (let i = S.items.length - 1; i >= 0; i--) {
+    const it = S.items[i];
+    if (wx >= it.x && wx <= it.x + iw(it) && wy >= it.y && wy <= it.y + ih(it)) return it;
+  }
+  return null;
+}
+function selScreenBox() {
+  const bb = bboxOf(selected());
+  if (!bb) return null;
+  return { x0: toSX(bb.x0), y0: toSY(bb.y0), x1: toSX(bb.x1), y1: toSY(bb.y1), bb };
+}
+function hitHandle(sx, sy) {
+  const b = selScreenBox();
+  if (!b) return null;
+  const r = 8;
+  const corners = { nw: [b.x0, b.y0], ne: [b.x1, b.y0], sw: [b.x0, b.y1], se: [b.x1, b.y1] };
+  for (const [name, [cx, cy]] of Object.entries(corners)) if (Math.abs(sx - cx) <= r && Math.abs(sy - cy) <= r) return name;
+  return null;
+}
+function setSelection(list, primary) {
+  S.sel = new Set(list);
+  S.primary = primary || list[list.length - 1] || null;
+  S.dirty = true;
+}
+
+/* ---------- undo ---------- */
+const undoStack = [], redoStack = [];
+const snap = () => S.items.map(it => ({ it, x: it.x, y: it.y, scale: it.scale, flip: it.flip }));
+function pushUndo() {
+  markDirty();
+  undoStack.push(snap());
+  if (undoStack.length > 80) undoStack.shift();
+  redoStack.length = 0;
+  gc();
+  updateUndoButtons();
+}
+function restoreSnap(sn) {
+  S.items = sn.map(s => { s.it.x = s.x; s.it.y = s.y; s.it.scale = s.scale; s.it.flip = s.flip; return s.it; });
+  S.sel = new Set([...S.sel].filter(it => S.items.includes(it)));
+  if (!S.sel.has(S.primary)) S.primary = selected().pop() || null;
+  S.dirty = true;
+  markDirty();
+  updateEmpty();
+}
+function undo() { if (!undoStack.length) return; redoStack.push(snap()); restoreSnap(undoStack.pop()); updateUndoButtons(); }
+function redo() { if (!redoStack.length) return; undoStack.push(snap()); restoreSnap(redoStack.pop()); updateUndoButtons(); }
+function gc() {
+  // free decoded frames of items that neither the board nor the undo history can bring back
+  const live = new Set(S.items);
+  for (const st of [undoStack, redoStack]) for (const sn of st) for (const s of sn) live.add(s.it);
+  for (const it of allItems) if (!live.has(it)) { it.frames.forEach(b => b.close && b.close()); allItems.delete(it); }
+}
+function updateUndoButtons() { $('#undoBtn').disabled = !undoStack.length; $('#redoBtn').disabled = !redoStack.length; }
+
+/* ---------- camera ---------- */
+let camTween = null;
+function zoomAt(z2, sx, sy) {
+  camTween = null;
+  z2 = clamp(z2, Z_MIN, Z_MAX);
+  const wx = toWX(sx), wy = toWY(sy);
+  S.cam.z = z2;
+  S.cam.x = wx - sx / k(); S.cam.y = wy - sy / k();
+  S.dirty = true;
+}
+function stepZoom(dir, sx = W / 2, sy = H / 2) {
+  const z = S.cam.z;
+  const next = dir > 0 ? Z_STEPS.find(s => s > z * 1.001) : [...Z_STEPS].reverse().find(s => s < z * 0.999);
+  if (next) zoomAt(next, sx, sy);
+}
+function camFor(bb, maxZ) {
+  // fit bb into the free area between the toolbar and the selection panel
+  const top = BAR + 16 + (S.info ? 24 : 0), bottom = S.sel.size ? 190 : 56, side = 28;
+  const aw = Math.max(80, W - 2 * side), ah = Math.max(80, H - top - bottom);
+  const z = clamp(Math.min(aw / bb.w, ah / bb.h) * DPR, Z_MIN, maxZ || Z_MAX);
+  const kk = z / DPR;
+  const cx = bb.x0 + bb.w / 2, cy = bb.y0 + bb.h / 2;
+  return { z, x: cx - (side + aw / 2) / kk, y: cy - (top + ah / 2) / kk };
+}
+function animateCam(to) {
+  if (reduceMotion) { Object.assign(S.cam, to); S.dirty = true; return; }
+  const kk0 = S.cam.z / DPR, kk1 = to.z / DPR;
+  camTween = {
+    t0: performance.now(), dur: 240,
+    z0: Math.log(S.cam.z), z1: Math.log(to.z),
+    c0: [S.cam.x + W / 2 / kk0, S.cam.y + H / 2 / kk0], c1: [to.x + W / 2 / kk1, to.y + H / 2 / kk1]
+  };
+}
+function stepTween(now) {
+  const t = clamp((now - camTween.t0) / camTween.dur, 0, 1), e = 1 - (1 - t) ** 3;
+  S.cam.z = Math.exp(camTween.z0 + (camTween.z1 - camTween.z0) * e);
+  const cx = camTween.c0[0] + (camTween.c1[0] - camTween.c0[0]) * e, cy = camTween.c0[1] + (camTween.c1[1] - camTween.c0[1]) * e;
+  S.cam.x = cx - W / 2 / k(); S.cam.y = cy - H / 2 / k();
+  S.dirty = true;
+  if (t >= 1) camTween = null;
+}
+function fitAll(animate = true) {
+  const bb = bboxOf(S.items);
+  if (!bb) return;
+  const to = camFor(bb, 4);
+  if (animate) animateCam(to); else { Object.assign(S.cam, to); S.dirty = true; }
+}
+function focusOn(list) {
+  const bb = bboxOf(list);
+  if (bb) animateCam(camFor(bb));
+}
+
+/* ---------- drawing ---------- */
+let pattern = null, patternKey = '';
+function backdropFill(ox, oy) {
+  const b = S.backdrop;
+  if (b === 'none') return null;
+  if (b === 'black') return '#000000';
+  if (b === 'gray') return '#808080';
+  if (b === 'white') return '#ffffff';
+  const key = b + DPR;
+  if (!pattern || patternKey !== key) {
+    const sq = Math.max(1, Math.round(8 * DPR));
+    const pc = document.createElement('canvas');
+    pc.width = pc.height = sq * 2;
+    const p = pc.getContext('2d');
+    const [base, alt] = b === 'checker-dark' ? ['#202227', '#2d3036'] : ['#ffffff', '#cfd1d4'];
+    p.fillStyle = base; p.fillRect(0, 0, sq * 2, sq * 2);
+    p.fillStyle = alt; p.fillRect(0, 0, sq, sq); p.fillRect(sq, sq, sq, sq);
+    pattern = ctx.createPattern(pc, 'repeat');
+    patternKey = key;
+  }
+  pattern.setTransform(new DOMMatrix([1, 0, 0, 1, ox, oy]));   // the checker travels with each image
+  return pattern;
+}
+
+function draw() {
+  const z = S.cam.z, BW = board.width, BH = board.height;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = S.boardColor;
+  ctx.fillRect(0, 0, BW, BH);
+  ctx.imageSmoothingQuality = 'high';
+  for (const it of S.items) {
+    const ox = Math.round((it.x - S.cam.x) * z), oy = Math.round((it.y - S.cam.y) * z);
+    const s = it.scale * z, dw = Math.round(it.w * s), dh = Math.round(it.h * s);
+    if (ox > BW || oy > BH || ox + dw < 0 || oy + dh < 0) continue;
+    const bd = backdropFill(ox, oy);
+    if (bd) { ctx.fillStyle = bd; ctx.fillRect(ox, oy, dw, dh); }
+    ctx.imageSmoothingEnabled = !(S.pixelated && s > 1);
+    if (it.flip) ctx.setTransform(-s, 0, 0, s, ox + dw, oy); else ctx.setTransform(s, 0, 0, s, ox, oy);
+    ctx.drawImage(it.frames[it.idx], 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  const lw = Math.max(1, Math.round(DPR));
+  // hover outline
+  if (hover && !S.sel.has(hover) && S.items.includes(hover)) {
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = lw;
+    strokeItem(hover, lw);
+  }
+  // labels
+  if (S.info) drawLabels();
+  // selection
+  const sel = selected();
+  if (sel.length) {
+    ctx.strokeStyle = ACCENT; ctx.lineWidth = lw * 1.5;
+    for (const it of sel) strokeItem(it, lw * 1.5);
+    const b = selScreenBox();
+    const x0 = Math.round(b.x0 * DPR), y0 = Math.round(b.y0 * DPR), x1 = Math.round(b.x1 * DPR), y1 = Math.round(b.y1 * DPR);
+    if (sel.length > 1) {
+      ctx.setLineDash([4 * DPR, 3 * DPR]); ctx.lineWidth = lw;
+      ctx.strokeRect(x0 - 3 * DPR, y0 - 3 * DPR, x1 - x0 + 6 * DPR, y1 - y0 + 6 * DPR);
+      ctx.setLineDash([]);
+    }
+    const hs = Math.round(8 * DPR);
+    for (const [cx, cy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(cx - hs / 2, cy - hs / 2, hs, hs);
+      ctx.strokeStyle = ACCENT; ctx.lineWidth = lw * 1.5; ctx.strokeRect(cx - hs / 2, cy - hs / 2, hs, hs);
+    }
+  }
+  // marquee
+  if (drag && drag.mode === 'marquee' && drag.moved) {
+    const x = Math.min(drag.sx, drag.cx) * DPR, y = Math.min(drag.sy, drag.cy) * DPR;
+    const w = Math.abs(drag.cx - drag.sx) * DPR, h = Math.abs(drag.cy - drag.sy) * DPR;
+    ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = ACCENT; ctx.lineWidth = lw; ctx.strokeRect(x + .5, y + .5, w, h);
+  }
+}
+function strokeItem(it, w) {
+  const z = S.cam.z;
+  const ox = Math.round((it.x - S.cam.x) * z), oy = Math.round((it.y - S.cam.y) * z);
+  const dw = Math.round(it.w * it.scale * z), dh = Math.round(it.h * it.scale * z);
+  ctx.strokeRect(ox - w / 2, oy - w / 2, dw + w, dh + w);
+}
+function drawLabels() {
+  ctx.font = `${Math.round(11 * DPR)}px "SF Mono", ui-monospace, Menlo, Consolas, monospace`;
+  ctx.textBaseline = 'middle';
+  const z = S.cam.z, pad = 5 * DPR, hh = Math.round(18 * DPR);
+  for (const it of S.items) {
+    const ox = Math.round((it.x - S.cam.x) * z), oy = Math.round((it.y - S.cam.y) * z);
+    if (ox > board.width || oy - hh > board.height || oy < -hh * 2) continue;
+    const txt = it.n > 1 ? `${it.name}  ${String(it.idx + 1).padStart(String(it.n).length, '0')}/${it.n}${it.playing ? '' : '  ❚❚'}` : it.name;
+    const tw = ctx.measureText(txt).width + pad * 2;
+    const y = oy - hh - 3 * DPR;
+    ctx.fillStyle = 'rgba(22,22,24,.86)';
+    ctx.fillRect(ox, y, tw, hh);
+    ctx.fillStyle = S.sel.has(it) ? ACCENT : '#d7d9dd';
+    ctx.fillText(txt, ox + pad, y + hh / 2 + DPR * .5);
+  }
+}
+
+/* ---------- playback ---------- */
+let last = performance.now();
+function tick(now) {
+  requestAnimationFrame(tick);
+  try { frame(now); } catch (err) { console.error(err); }   // one bad frame never stops the loop
+}
+function frame(now) {
+  const dt = Math.min(250, Math.max(0, now - last));
+  last = now;
+  let moving = false;
+  for (const it of S.items) {
+    if (!it.playing || it.n < 2) continue;
+    moving = true;
+    it.acc += dt * it.speed;
+    let guard = 0;
+    while (it.acc >= it.delays[it.idx] && guard++ < 5000) {
+      it.acc -= it.delays[it.idx];
+      if (it.idx + 1 < it.n) it.idx++;
+      else if (it.loop) it.idx = 0;
+      else { it.acc = it.delays[it.idx]; it.playing = false; break; }
+    }
+  }
+  if (camTween) stepTween(now);
+  if (moving || S.dirty) {
+    if (S.dirty && HOST && HOST.changed && !restoring) HOST.changed();
+    S.dirty = false; draw(); updateHud(); updateCorner();
+  }
+}
+
+function togglePlay(it, force) {
+  if (it.n < 2) return;
+  const on = force == null ? !it.playing : force;
+  if (on && !it.playing && !it.loop && it.idx === it.n - 1) { it.idx = 0; it.acc = 0; }
+  it.playing = on;
+  S.dirty = true;
+}
+function playToggle(list) {
+  const anim = list.filter(it => it.n > 1);
+  const any = anim.some(it => it.playing);
+  anim.forEach(it => togglePlay(it, !any));
+}
+function seek(it, i) {
+  it.idx = clamp(i | 0, 0, it.n - 1); it.acc = 0; it.playing = false; S.dirty = true;
+}
+function step(it, d) { if (it.n > 1) seek(it, ((it.idx + d) % it.n + it.n) % it.n); }
+function setSpeed(it, s) { const v = clamp(s, SPEED_MIN, SPEED_MAX); if (v !== it.speed) markDirty(); it.speed = v; S.dirty = true; }
+function nudgeSpeed(it, dir) {
+  const s = it.speed;
+  const v = dir > 0 ? LADDER.find(x => x > s * 1.001) : [...LADDER].reverse().find(x => x < s * 0.999);
+  if (v) setSpeed(it, v);
+}
+function frameAtTime(it, t) {
+  let lo = 0, hi = it.n - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (it.cum[mid] <= t) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+
+/* ---------- item edits ---------- */
+function removeItems(list) {
+  if (!list.length) return;
+  pushUndo();
+  const gone = new Set(list);
+  S.items = S.items.filter(it => !gone.has(it));
+  setSelection([]);
+  if (hover && gone.has(hover)) hover = null;
+  gc();
+  updateEmpty();
+}
+function flipItems(list) { if (!list.length) return; pushUndo(); list.forEach(it => { it.flip = !it.flip; }); S.dirty = true; }
+function resetScale(list) {
+  if (!list.length) return;
+  pushUndo();
+  for (const it of list) {
+    const cx = it.x + iw(it) / 2, cy = it.y + ih(it) / 2;
+    it.scale = 1; it.x = cx - it.w / 2; it.y = cy - it.h / 2;
+  }
+  S.dirty = true;
+}
+function toFront(list, record = true) {
+  if (!list.length) return;
+  if (record) pushUndo();
+  const set = new Set(list);
+  S.items = S.items.filter(it => !set.has(it)).concat(S.items.filter(it => set.has(it)));
+  S.dirty = true;
+}
+function toBack(list) {
+  if (!list.length) return;
+  pushUndo();
+  const set = new Set(list);
+  S.items = S.items.filter(it => set.has(it)).concat(S.items.filter(it => !set.has(it)));
+  S.dirty = true;
+}
+function arrange() {
+  const list = S.sel.size > 1 ? selected() : S.items.slice();
+  if (!list.length) return;
+  pushUndo();
+  const bb = bboxOf(list);
+  const heights = list.map(ih).sort((a, b) => a - b);
+  const gap = Math.max(8, heights[heights.length >> 1] * 0.06);
+  const area = list.reduce((s, it) => s + (iw(it) + gap) * (ih(it) + gap), 0);
+  const rowW = Math.max(Math.max(...list.map(iw)), Math.sqrt(area) * 1.5);
+  let x = bb.x0, y = bb.y0, rowH = 0;
+  for (const it of list) {
+    if (x > bb.x0 && x + iw(it) > bb.x0 + rowW) { x = bb.x0; y += rowH + gap; rowH = 0; }
+    it.x = x; it.y = y;
+    x += iw(it) + gap; rowH = Math.max(rowH, ih(it));
+  }
+  S.dirty = true;
+  focusOn(list);
+}
+function clearBoard() {
+  if (!S.items.length) return;
+  pushUndo();
+  S.items = []; setSelection([]); hover = null;
+  gc(); updateEmpty();
+}
+
+/* ---------- pointer interaction ---------- */
+let drag = null, hover = null, spaceDown = false, spaceUsed = false;
+const pointers = new Map();
+const mods = e => e.shiftKey || e.ctrlKey || e.metaKey;
+
+function setCursor(sx, sy) {
+  if (drag) return;
+  if (spaceDown) { board.style.cursor = 'grab'; return; }
+  const h = hitHandle(sx, sy);
+  if (h) { board.style.cursor = h === 'nw' || h === 'se' ? 'nwse-resize' : 'nesw-resize'; return; }
+  board.style.cursor = hitItem(sx, sy) ? 'move' : 'default';
+}
+
+board.addEventListener('contextmenu', e => e.preventDefault());
+board.addEventListener('pointerdown', e => {
+  closeMenu();
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  board.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const sx = e.clientX, sy = e.clientY;
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    drag = { mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    return;
+  }
+  if (pointers.size > 2) return;
+  const touchEmpty = e.pointerType === 'touch' && !hitItem(sx, sy) && !hitHandle(sx, sy);
+  if (e.button === 1 || e.button === 2 || (e.button === 0 && spaceDown) || touchEmpty) {
+    e.preventDefault();
+    if (spaceDown) spaceUsed = true;
+    camTween = null;
+    drag = { mode: 'pan', button: e.button, sx, sy, lx: sx, ly: sy, moved: false };
+    board.style.cursor = 'grabbing';
+    return;
+  }
+  if (e.button !== 0) return;
+  const handle = hitHandle(sx, sy);
+  if (handle) {
+    const bb = bboxOf(selected());
+    const corner = { nw: [bb.x0, bb.y0], ne: [bb.x1, bb.y0], sw: [bb.x0, bb.y1], se: [bb.x1, bb.y1] };
+    const opp = { nw: 'se', ne: 'sw', sw: 'ne', se: 'nw' }[handle];
+    drag = {
+      mode: 'resize', moved: false, sx, sy,
+      hx: corner[handle][0], hy: corner[handle][1], ax: corner[opp][0], ay: corner[opp][1],
+      cx: bb.x0 + bb.w / 2, cy: bb.y0 + bb.h / 2,
+      orig: selected().map(it => ({ it, x: it.x, y: it.y, scale: it.scale }))
+    };
+    return;
+  }
+  const it = hitItem(sx, sy);
+  if (it) {
+    if (mods(e)) {
+      if (S.sel.has(it)) { S.sel.delete(it); if (S.primary === it) S.primary = selected().pop() || null; }
+      else { S.sel.add(it); S.primary = it; }
+    } else if (!S.sel.has(it)) {
+      setSelection([it], it);
+    } else {
+      S.primary = it;
+    }
+    S.dirty = true;
+    if (S.sel.has(it)) drag = { mode: 'move', sx, sy, moved: false, orig: selected().map(o => ({ it: o, x: o.x, y: o.y })) };
+    return;
+  }
+  if (!mods(e)) setSelection([]);
+  drag = { mode: 'marquee', sx, sy, cx: sx, cy: sy, moved: false, base: new Set(S.sel) };
+});
+
+board.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId);
+  if (p) { p.x = e.clientX; p.y = e.clientY; }
+  const sx = e.clientX, sy = e.clientY;
+  if (!drag) {
+    const h = hitItem(sx, sy);
+    if (h !== hover) { hover = h; S.dirty = true; }
+    setCursor(sx, sy);
+    return;
+  }
+  switch (drag.mode) {
+    case 'pan': {
+      if (Math.abs(sx - drag.sx) + Math.abs(sy - drag.sy) > 3) drag.moved = true;
+      S.cam.x -= (sx - drag.lx) / k(); S.cam.y -= (sy - drag.ly) / k();
+      drag.lx = sx; drag.ly = sy;
+      S.dirty = true;
+      break;
+    }
+    case 'move': {
+      const dx = sx - drag.sx, dy = sy - drag.sy;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < 3) return;
+        drag.moved = true;
+        pushUndo();
+        toFront(drag.orig.map(o => o.it), false);
+      }
+      for (const o of drag.orig) { o.it.x = o.x + dx / k(); o.it.y = o.y + dy / k(); }
+      S.dirty = true;
+      break;
+    }
+    case 'resize': {
+      if (!drag.moved) {
+        if (Math.hypot(sx - drag.sx, sy - drag.sy) < 2) return;
+        drag.moved = true;
+        pushUndo();
+      }
+      const ax = e.altKey ? drag.cx : drag.ax, ay = e.altKey ? drag.cy : drag.ay;
+      const vx = drag.hx - ax, vy = drag.hy - ay;
+      let f = ((toWX(sx) - ax) * vx + (toWY(sy) - ay) * vy) / (vx * vx + vy * vy || 1);
+      const fmin = Math.max(...drag.orig.map(o => 4 / (o.it.w * o.scale)));
+      f = Math.max(fmin, f);
+      if (e.shiftKey) {
+        // snap the reference image to a clean scale such as 50%, 100%, 200%
+        const ref = drag.orig.find(o => o.it === S.primary) || drag.orig[0];
+        const target = ref.scale * f;
+        const best = SNAP_SCALES.reduce((a, b) => (Math.abs(Math.log(b / target)) < Math.abs(Math.log(a / target)) ? b : a));
+        f = Math.max(fmin, best / ref.scale);
+      }
+      for (const o of drag.orig) {
+        o.it.scale = o.scale * f;
+        o.it.x = ax + (o.x - ax) * f;
+        o.it.y = ay + (o.y - ay) * f;
+      }
+      S.dirty = true;
+      break;
+    }
+    case 'marquee': {
+      drag.cx = sx; drag.cy = sy;
+      if (Math.abs(sx - drag.sx) + Math.abs(sy - drag.sy) > 3) drag.moved = true;
+      const x0 = toWX(Math.min(sx, drag.sx)), x1 = toWX(Math.max(sx, drag.sx));
+      const y0 = toWY(Math.min(sy, drag.sy)), y1 = toWY(Math.max(sy, drag.sy));
+      const inside = S.items.filter(it => it.x < x1 && it.x + iw(it) > x0 && it.y < y1 && it.y + ih(it) > y0);
+      const next = new Set(drag.base);
+      inside.forEach(it => next.add(it));
+      S.sel = next;
+      S.primary = inside[inside.length - 1] || [...next].pop() || null;
+      S.dirty = true;
+      break;
+    }
+    case 'pinch': {
+      const pts = [...pointers.values()];
+      if (pts.length < 2) break;
+      const [a, b] = pts;
+      const d = Math.hypot(a.x - b.x, a.y - b.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      zoomAt(S.cam.z * d / drag.d, drag.mx, drag.my);
+      S.cam.x -= (mx - drag.mx) / k(); S.cam.y -= (my - drag.my) / k();
+      drag.d = d; drag.mx = mx; drag.my = my;
+      break;
+    }
+  }
+});
+
+function endPointer(e) {
+  pointers.delete(e.pointerId);
+  if (!drag) return;
+  if (drag.mode === 'pinch') { drag = null; return; }
+  const wasRightClick = drag.mode === 'pan' && drag.button === 2 && !drag.moved && e.type === 'pointerup';
+  drag = null;
+  S.dirty = true;
+  setCursor(e.clientX, e.clientY);
+  if (wasRightClick) openContextMenu(e.clientX, e.clientY);
+}
+board.addEventListener('pointerup', endPointer);
+board.addEventListener('pointercancel', endPointer);
+board.addEventListener('pointerleave', () => { if (!drag && hover) { hover = null; S.dirty = true; } });
+
+board.addEventListener('wheel', e => {
+  e.preventDefault();
+  closeMenu();
+  let dy = e.deltaY;
+  if (e.deltaMode === 1) dy *= 33; else if (e.deltaMode === 2) dy *= 400;
+  zoomAt(S.cam.z * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0018)), e.clientX, e.clientY);
+}, { passive: false });
+
+board.addEventListener('dblclick', e => {
+  const it = hitItem(e.clientX, e.clientY);
+  if (it) focusOn([it]); else fitAll();
+});
+
+/* ---------- selection panel ---------- */
+const hud = $('#hud');
+const H$ = {
+  name: $('#hudName'), count: $('#hudCount'), play: $('#hudPlay'), frame: $('#hudFrame'), delay: $('#hudDelay'),
+  speed: $('#hudSpeed'), speedOut: $('#hudSpeedOut'), chips: $('#hudChips'), loop: $('#hudLoop'),
+  tlWrap: $('#hudTl'), tl: $('#hudTl canvas'), scale: $('#hudScale'), onScreen: $('#hudOnScreen'), info: $('#hudInfo')
+};
+const tlctx = H$.tl.getContext('2d');
+H$.chips.innerHTML = CHIPS.map(c => `<button class="chip" type="button" data-speed="${c}">${c}×</button>`).join(' ');
+const chipEls = [...H$.chips.querySelectorAll('.chip')];
+const set = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+const setHTML = (el, v) => { if (el._h !== v) { el.innerHTML = v; el._h = v; } };
+let hudPrimary = null;
+
+function hudItems() { return selected(); }
+function hudRef() { const s = hudItems(); return s.includes(S.primary) ? S.primary : s[s.length - 1]; }
+
+function updateHud() {
+  const sel = hudItems();
+  if (!sel.length) { hud.hidden = true; hudPrimary = null; return; }
+  const p = hudRef();
+  hud.hidden = false;
+  hud.classList.toggle('static', !sel.some(it => it.n > 1));
+  hud.classList.toggle('dim', !!drag && (drag.mode === 'move' || drag.mode === 'resize' || drag.mode === 'marquee'));
+  set(H$.name, sel.length > 1 ? `${sel.length}개 선택` : p.name);
+  set(H$.count, sel.length > 1 ? `기준 ${p.name}` : `${p.w}×${p.h}`);
+  if (p.n > 1) {
+    setHTML(H$.frame, `${String(p.idx + 1).padStart(String(p.n).length, '0')} <em>/ ${p.n}</em>`);
+    const d = p.delays[p.idx], raw = p.raw[p.idx];
+    setHTML(H$.delay, `${fmtMs(d)}${raw !== d ? '*' : ''}${p.speed !== 1 ? ` → <span class="slow">${fmtMs(d / p.speed)}</span>` : ''}`);
+    H$.delay.title = raw !== d ? `파일 지연값 ${raw} ms. 브라우저와 같은 규칙으로 100 ms로 재생합니다.` : '';
+  } else { set(H$.frame, '정지 이미지'); set(H$.delay, ''); }
+  const playing = sel.some(it => it.playing);
+  if (H$.play.dataset.on !== String(playing)) {
+    H$.play.dataset.on = String(playing);
+    H$.play.innerHTML = playing ? SVG.pause : SVG.play;
+    H$.play.setAttribute('aria-label', playing ? '일시정지' : '재생');
+  }
+  if (document.activeElement !== H$.speed) H$.speed.value = String(Math.log2(p.speed));
+  set(H$.speedOut, fmtSpeed(p.speed));
+  chipEls.forEach(c => { const on = String(Math.abs(+c.dataset.speed - p.speed) < 1e-6); if (c.getAttribute('aria-pressed') !== on) c.setAttribute('aria-pressed', on); });
+  if (H$.loop.checked !== p.loop) H$.loop.checked = p.loop;
+  set(H$.scale, fmtPct(p.scale));
+  set(H$.onScreen, `화면 ${fmtPct(p.scale * S.cam.z)}`);
+  let info = '';
+  if (p.n > 1) {
+    const min = Math.min(...p.delays), max = Math.max(...p.delays);
+    info = `${p.n}프레임 · ${(p.total / 1000).toFixed(2)} s · ${min === max ? fmtFps(1000 / min) + ' fps' : `가변 ${min}–${max} ms`}`;
+  }
+  set(H$.info, info);
+  H$.tlWrap.setAttribute('aria-valuemax', String(p.n));
+  H$.tlWrap.setAttribute('aria-valuenow', String(p.idx + 1));
+  if (hudPrimary !== p) { hudPrimary = p; requestAnimationFrame(sizeHudTimeline); }
+  drawHudTimeline(p);
+  positionHud();
+}
+
+function positionHud() {
+  const b = selScreenBox();
+  if (!b) return;
+  const hw = hud.offsetWidth, hh = hud.offsetHeight, m = 8;
+  let left = clamp((b.x0 + b.x1) / 2 - hw / 2, m, Math.max(m, W - hw - m));
+  let top = b.y1 + 14;
+  if (top + hh > H - 52) top = b.y0 - hh - 14;
+  if (top < BAR + 8) top = H - hh - 52;
+  const t = `translate(${Math.round(left)}px, ${Math.round(Math.max(BAR + 8, top))}px)`;
+  if (hud.style.transform !== t) hud.style.transform = t;
+}
+
+function sizeHudTimeline() {
+  const w = Math.round(H$.tlWrap.clientWidth * DPR), h = Math.round(H$.tlWrap.clientHeight * DPR);
+  if (w && (H$.tl.width !== w || H$.tl.height !== h)) { H$.tl.width = w; H$.tl.height = h; S.dirty = true; }
+}
+
+function drawHudTimeline(p) {
+  const c = tlctx, Wt = H$.tl.width, Ht = H$.tl.height;
+  if (!Wt || !Ht || p.n < 2) return;
+  c.fillStyle = '#1e1e21'; c.fillRect(0, 0, Wt, Ht);
+  const kx = Wt / p.total;
+  for (let i = 0; i < p.n; i++) {
+    c.fillStyle = i & 1 ? '#323236' : '#2a2a2e';
+    c.fillRect(p.cum[i] * kx, 0, p.delays[i] * kx, Ht);
+  }
+  const pos = p.cum[p.idx] + Math.min(p.acc, p.delays[p.idx]);
+  c.globalAlpha = 0.16; c.fillStyle = ACCENT; c.fillRect(0, 0, pos * kx, Ht);
+  c.globalAlpha = 0.42; c.fillRect(p.cum[p.idx] * kx, 0, p.delays[p.idx] * kx, Ht);
+  c.globalAlpha = 1;
+  if (Wt / p.n >= 5 * DPR) {
+    c.fillStyle = '#161618';
+    const lw = Math.max(1, Math.round(DPR));
+    for (let i = 1; i < p.n; i++) c.fillRect(Math.round(p.cum[i] * kx) - (lw >> 1), 0, lw, Ht);
+  }
+  c.fillStyle = ACCENT;
+  const ph = Math.max(2, Math.round(2 * DPR));
+  c.fillRect(clamp(Math.round(pos * kx) - (ph >> 1), 0, Wt - ph), 0, ph, Ht);
+}
+
+hud.addEventListener('click', e => {
+  const b = e.target.closest('[data-act], [data-speed]');
+  if (!b) return;
+  const sel = hudItems();
+  if (b.dataset.speed) { sel.forEach(it => setSpeed(it, +b.dataset.speed)); return; }
+  switch (b.dataset.act) {
+    case 'first': sel.forEach(it => it.n > 1 && seek(it, 0)); break;
+    case 'prev': sel.forEach(it => step(it, -1)); break;
+    case 'play': playToggle(sel); break;
+    case 'next': sel.forEach(it => step(it, 1)); break;
+    case 'last': sel.forEach(it => it.n > 1 && seek(it, it.n - 1)); break;
+  }
+  S.dirty = true;
+});
+H$.speed.addEventListener('input', () => {
+  let s = 2 ** +H$.speed.value;
+  for (const c of [0.1, 0.25, 0.5, 1, 2, 4]) if (Math.abs(Math.log2(s) - Math.log2(c)) < 0.035) s = c;
+  hudItems().forEach(it => setSpeed(it, s));
+});
+H$.speed.addEventListener('dblclick', () => hudItems().forEach(it => setSpeed(it, 1)));
+H$.speedOut.addEventListener('click', () => hudItems().forEach(it => setSpeed(it, 1)));
+H$.loop.addEventListener('change', () => { hudItems().forEach(it => { it.loop = H$.loop.checked; }); markDirty(); S.dirty = true; });
+H$.scale.addEventListener('click', () => resetScale(hudItems()));
+let tlDrag = false;
+const tlSeek = e => {
+  const r = H$.tlWrap.getBoundingClientRect(), f = clamp((e.clientX - r.left) / r.width, 0, 0.99999);
+  hudItems().forEach(it => { if (it.n > 1) seek(it, frameAtTime(it, f * it.total)); });   // same moment for every selected image
+};
+H$.tlWrap.addEventListener('pointerdown', e => { tlDrag = true; H$.tlWrap.setPointerCapture(e.pointerId); tlSeek(e); });
+H$.tlWrap.addEventListener('pointermove', e => { if (tlDrag) tlSeek(e); });
+H$.tlWrap.addEventListener('pointerup', () => { tlDrag = false; });
+H$.tlWrap.addEventListener('pointercancel', () => { tlDrag = false; });
+new ResizeObserver(sizeHudTimeline).observe(H$.tlWrap);
+
+/* ---------- corner, empty state, toasts ---------- */
+function updateCorner() {
+  set($('#zoomBtn'), fmtPct(S.cam.z));
+  set($('#countLbl'), `${S.items.length}개${S.sel.size ? ` · ${S.sel.size}개 선택` : ''}`);
+}
+function updateEmpty() { document.body.classList.toggle('no-items', S.items.length === 0); S.dirty = true; updateTitle(); }
+function toast(msg, isErr) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (isErr ? ' err' : '');
+  el.textContent = msg;
+  const box = $('#toasts');
+  box.append(el);
+  while (box.children.length > 4) box.firstChild.remove();
+  setTimeout(() => el.remove(), isErr ? 6000 : 3200);
+  return el;
+}
+
+/* ---------- context menu ---------- */
+const menu = $('#menu');
+function openContextMenu(sx, sy) {
+  const it = hitItem(sx, sy);
+  if (it && !S.sel.has(it)) setSelection([it], it);
+  const sel = it ? selected() : [];
+  const entries = sel.length ? [
+    ['재생 / 정지', 'Space', () => playToggle(sel)],
+    ['첫 프레임으로', 'Home', () => sel.forEach(i => i.n > 1 && seek(i, 0))],
+    null,
+    ['원본 크기 (100%)', 'R', () => resetScale(sel)],
+    ['이 이미지에 맞춰 보기', 'F', () => focusOn(sel)],
+    ['좌우 반전', 'H', () => flipItems(sel)],
+    ['맨 앞으로', '', () => toFront(sel)],
+    ['맨 뒤로', '', () => toBack(sel)],
+    sel.length > 1 ? ['선택한 이미지 정렬', '', arrange] : null,
+    null,
+    ['삭제', 'Delete', () => removeItems(sel), 'danger']
+  ] : [
+    ['파일 추가…', '', () => fileInput.click()],
+    ['모두 보기', 'F', () => fitAll()],
+    ['모두 정렬', '', arrange],
+    ['모두 선택', 'Ctrl+A', () => setSelection(S.items.slice())],
+    null,
+    ['레퍼런스 저장', 'Ctrl+S', () => saveBoard(false)],
+    ['다른 이름으로 저장…', 'Ctrl+Shift+S', () => saveBoard(true)],
+    ['레퍼런스 열기…', 'Ctrl+O', openBoardDialog],
+    ['새 레퍼런스', '', newBoard],
+    null,
+    ['모두 지우기', '', clearBoard, 'danger']
+  ];
+  showMenu(entries, sx, sy);
+}
+function showMenu(entries, sx, sy) {
+  menu.innerHTML = '';
+  let prevSep = true;
+  for (const en of entries) {
+    if (!en) { if (!prevSep) { menu.append(document.createElement('hr')); prevSep = true; } continue; }
+    const [label, key, fn, cls] = en;
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('role', 'menuitem');
+    if (cls) b.className = cls;
+    b.innerHTML = `${esc(label)}<span>${esc(key)}</span>`;
+    b.addEventListener('click', () => { closeMenu(); fn(); S.dirty = true; });
+    menu.append(b);
+    prevSep = false;
+  }
+  menu.hidden = false;
+  const mw = menu.offsetWidth, mh = menu.offsetHeight;
+  menu.style.left = clamp(sx, 4, W - mw - 4) + 'px';
+  menu.style.top = clamp(sy, 4, H - mh - 4) + 'px';
+  const first = menu.querySelector('button');
+  if (first) first.focus({ preventScroll: true });
+}
+function closeMenu() { if (!menu.hidden) menu.hidden = true; }
+document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); }, true);
+
+/* ---------- loading ---------- */
+let queue = Promise.resolve();
+async function loadOne(name, bytes) {
+  const { kind, res } = await decodeAny(bytes, name);
+  return makeItem(name, kind, res, bytes);
+}
+function addFiles(fileList, sx = W / 2, sy = H / 2) {
+  const files = [...fileList];
+  const boards = files.filter(f => /\.(json|gifboard)$/i.test(f.name) || f.type === 'application/json');
+  if (boards.length) { openBoardFile(boards[0]); return; }
+  if (!files.length) return;
+  const wx = toWX(sx), wy = toWY(sy);
+  const added = [];
+  let cursorX = null, top = null;
+  const note = files.length > 1 ? toast(`불러오는 중 0 / ${files.length}`) : null;
+  let first = true, done = 0;
+  for (const f of files) {
+    queue = queue.then(async () => {
+      try {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        const it = await loadOne(f.name, bytes);
+        if (first) { pushUndo(); first = false; }
+        if (cursorX == null) { it.x = wx - iw(it) / 2; it.y = wy - ih(it) / 2; top = it.y; }
+        else { it.x = cursorX; it.y = top; }
+        cursorX = it.x + iw(it) + 16 / k();
+        S.items.push(it);
+        allItems.add(it);
+        added.push(it);
+        setSelection(added.slice(), it);
+        updateEmpty();
+      } catch (err) {
+        console.error(err);
+        toast(`${f.name}: ${err && err.message ? err.message : '읽지 못했습니다.'}`, true);
+      }
+      done++;
+      if (note) { note.textContent = `불러오는 중 ${done} / ${files.length}`; if (done === files.length) note.remove(); }
+    });
+  }
+}
+
+const fileInput = $('#fileInput'), boardInput = $('#boardInput');
+$('#addBtn').addEventListener('click', () => fileInput.click());
+$('#emptyAdd').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => { addFiles(fileInput.files); fileInput.value = ''; });
+$('#openBtn').addEventListener('click', openBoardDialog);
+$('#emptyOpen').addEventListener('click', openBoardDialog);
+boardInput.addEventListener('change', () => { if (boardInput.files[0]) openBoardFile(boardInput.files[0]); boardInput.value = ''; });
+
+let dragDepth = 0;
+const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+window.addEventListener('dragenter', e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
+window.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove('dragging'); });
+window.addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  addFiles(e.dataTransfer.files, e.clientX, e.clientY);
+});
+let lastMouse = null;
+window.addEventListener('pointermove', e => { lastMouse = [e.clientX, e.clientY]; }, { passive: true });
+document.addEventListener('paste', e => {
+  const files = e.clipboardData && e.clipboardData.files;
+  if (!files || !files.length) return;
+  e.preventDefault();
+  const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+  const named = [...files].map((f, i) => (/^image\.(png|jpe?g|gif|webp|bmp)$/i.test(f.name) ? new File([f], `붙여넣기_${stamp}${files.length > 1 ? '_' + (i + 1) : ''}.${f.name.split('.').pop()}`, { type: f.type }) : f));
+  addFiles(named, ...(lastMouse || [W / 2, H / 2]));
+});
+
+/* ---------- board files ---------- */
+function bytesToB64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function b64ToBytes(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+
+function boardData() {
+  return {
+    app: 'gif-webp-board', version: 1, cam: { ...S.cam },
+    settings: { backdrop: S.backdrop, boardColor: S.boardColor, pixelated: S.pixelated, info: S.info },
+    items: S.items.map(it => ({ name: it.name, x: it.x, y: it.y, scale: it.scale, flip: it.flip, speed: it.speed, loop: it.loop, data: bytesToB64(it.bytes) }))
+  };
+}
+
+// 저장: EmberFLIP 데스크톱 앱이면 앱의 저장(처음엔 위치 묻고, 다음부터 같은 파일에 덮어쓰기),
+// 브라우저면 파일 저장 창(지원 시 같은 파일에 덮어쓰기) → 안 되면 내려받기. 프로젝트(.efl)와는 별개의 .gifboard 파일
+async function saveBoard(saveAs = false) {
+  if (!S.items.length) { toast('저장할 이미지가 없어요.'); return false; }
+  const text = JSON.stringify(boardData());
+  const day = new Date().toISOString().slice(0, 10);
+  const name = boardName || `레퍼런스_${day}.gifboard`;
+  const done = (nm, path, handle) => {
+    boardName = nm; boardPath = path || null; boardHandle = handle || null;
+    setDirty(false);
+    toast(`${nm} 저장했어요`);
+    return true;
+  };
+  if (HOST && HOST.desktopSave) {
+    let r;
+    try { r = await HOST.desktopSave(saveAs ? null : boardPath, name, text); } catch (err) { r = { status: 'fail' }; }
+    if (r && r.status === 'ok') return done(r.name || name, r.path);
+    if (r && r.status === 'cancel') return false;
+    toast('저장하지 못했어요', true); return false;
+  }
+  const blob = new Blob([text], { type: 'application/json' });
+  if (boardHandle && !saveAs) {
+    try { const w = await boardHandle.createWritable(); await w.write(blob); await w.close(); return done(boardHandle.name, null, boardHandle); }
+    catch (err) { boardHandle = null; }
+  }
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: '레퍼런스 뷰 파일', accept: { 'application/json': ['.gifboard'] } }] });
+      const w = await h.createWritable(); await w.write(blob); await w.close();
+      return done(h.name, null, h);
+    } catch (err) {
+      if (err && err.name === 'AbortError') return false;
+    }
+  }
+  if (HOST && HOST.download) {
+    const r = await HOST.download(name, blob).catch(() => 'fail');
+    if (r === 'ok') { boardName = name; boardPath = null; boardHandle = null; setDirty(false); return true; }
+    return false;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  boardName = name; boardPath = null; boardHandle = null;
+  setDirty(false);
+  toast(`${name} 내려받았어요`);
+  return true;
+}
+
+async function confirmDiscard(msg) {
+  try { return window.confirm(msg); } catch (e) { return true; }   // 막힌 환경이면 그냥 진행 (Ctrl+Z로 되돌릴 수 있음)
+}
+
+async function openBoardFile(file, handle) { return openBoardText(await file.text(), file.name, null, handle); }
+
+async function openBoardText(text, name, path, handle) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { toast(`${name}: 레퍼런스 파일이 아니에요.`, true); return; }
+  if (!data || data.app !== 'gif-webp-board' || !Array.isArray(data.items)) { toast(`${name}: 레퍼런스 뷰(GIF·WebP 보드)에서 저장한 파일이 아니에요.`, true); return; }
+  if (dirty && S.items.length && !(await confirmDiscard('레퍼런스에 저장하지 않은 변경이 있어요.\n저장하지 않고 다른 레퍼런스를 열까요?'))) return;
+  const note = toast(`레퍼런스 여는 중 0 / ${data.items.length}`);
+  const loaded = [];
+  for (const [i, d] of data.items.entries()) {
+    try {
+      const it = await loadOne(d.name || `이미지 ${i + 1}`, b64ToBytes(d.data));
+      it.x = +d.x || 0; it.y = +d.y || 0; it.scale = +d.scale || 1; it.flip = !!d.flip;
+      it.speed = clamp(+d.speed || 1, SPEED_MIN, SPEED_MAX); it.loop = d.loop !== false;
+      loaded.push(it);
+    } catch (err) { toast(`${d.name || i + 1}: ${err.message}`, true); }
+    note.textContent = `레퍼런스 여는 중 ${i + 1} / ${data.items.length}`;
+  }
+  note.remove();
+  pushUndo();
+  S.items = loaded;
+  loaded.forEach(it => allItems.add(it));
+  setSelection([]);
+  if (data.settings) applySettings(data.settings);
+  updateEmpty();
+  gc();
+  if (data.cam && data.cam.z) { S.cam = { x: +data.cam.x || 0, y: +data.cam.y || 0, z: clamp(+data.cam.z, Z_MIN, Z_MAX) }; S.dirty = true; }
+  else fitAll(false);
+  boardPath = path; boardName = name; boardHandle = handle || null;
+  setDirty(false);
+  toast(`${name} 열었어요. 이미지 ${loaded.length}개`);
+}
+
+async function newBoard() {
+  if (!S.items.length && !boardPath) return;
+  if (dirty && S.items.length && !(await confirmDiscard('레퍼런스에 저장하지 않은 변경이 있어요.\n저장하지 않고 새 레퍼런스를 시작할까요?'))) return;
+  pushUndo();
+  S.items = []; setSelection([]); hover = null;
+  boardPath = null; boardName = null; boardHandle = null;
+  setDirty(false);
+  gc(); updateEmpty();
+}
+
+async function openBoardDialog() {
+  // 브라우저(크롬·엣지): 파일 핸들을 받아 두면 Ctrl+S가 같은 파일에 덮어씀
+  if (window.showOpenFilePicker && !(HOST && HOST.desktopSave)) {
+    try {
+      const [h] = await window.showOpenFilePicker({ types: [{ description: '레퍼런스 뷰 파일', accept: { 'application/json': ['.gifboard', '.json'] } }] });
+      if (h) await openBoardFile(await h.getFile(), h);
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+  boardInput.click();
+}
+
+/* ---------- toolbar ---------- */
+$('#fitBtn').addEventListener('click', () => fitAll());
+$('#arrangeBtn').addEventListener('click', arrange);
+$('#undoBtn').addEventListener('click', undo);
+$('#redoBtn').addEventListener('click', redo);
+$('#playAll').addEventListener('click', () => { S.items.forEach(it => togglePlay(it, true)); });
+$('#pauseAll').addEventListener('click', () => { S.items.forEach(it => togglePlay(it, false)); });
+$('#syncAll').addEventListener('click', () => { S.items.forEach(it => { it.idx = 0; it.acc = 0; }); last = performance.now(); S.dirty = true; });
+$('#saveBtn').addEventListener('click', e => saveBoard(e.shiftKey));
+$('#zoomBtn').addEventListener('click', () => zoomAt(1, W / 2, H / 2));
+const backdropSel = $('#backdropSel'), boardColor = $('#boardColor'), pixelBtn = $('#pixelBtn'), infoBtn = $('#infoBtn');
+backdropSel.addEventListener('change', () => applySettings({ backdrop: backdropSel.value }));
+boardColor.addEventListener('input', () => applySettings({ boardColor: boardColor.value }));
+pixelBtn.addEventListener('click', () => applySettings({ pixelated: !S.pixelated }));
+infoBtn.addEventListener('click', () => applySettings({ info: !S.info }));
+$('#helpBtn').addEventListener('click', () => toggleHelp());
+$('#hideHints').addEventListener('click', () => { $('#hints').hidden = true; saveSettings(); });
+function toggleHelp(force) {
+  const h = $('#help'), on = force == null ? h.hidden : force;
+  h.hidden = !on;
+  $('#helpBtn').setAttribute('aria-pressed', String(on));
+}
+$('#moreBtn').addEventListener('click', e => {
+  const r = e.currentTarget.getBoundingClientRect();
+  const ck = on => (on ? '✓ ' : '\u2003 ');
+  const BD = [['checker-dark', '체커 (어둡게)'], ['checker-light', '체커 (밝게)'], ['none', '보드 색 그대로'], ['black', '검정'], ['gray', '50% 회색'], ['white', '흰색']];
+  showMenu([
+    ['새 레퍼런스', '', newBoard],
+    ['레퍼런스 열기…', 'Ctrl+O', openBoardDialog],
+    ['저장', 'Ctrl+S', () => saveBoard(false)],
+    ['다른 이름으로 저장…', 'Ctrl+Shift+S', () => saveBoard(true)],
+    null,
+    ...BD.map(([v, label]) => [ck(S.backdrop === v) + '투명 영역: ' + label, '', () => applySettings({ backdrop: v })]),
+    null,
+    ['\u2003 보드 색 바꾸기…', '', () => { try { boardColor.showPicker(); } catch (err) { boardColor.click(); } }],
+    [ck(S.pixelated) + '확대할 때 보간 끄기', '', () => applySettings({ pixelated: !S.pixelated })],
+    [ck(S.info) + '이름·프레임 번호 표시', 'I', () => applySettings({ info: !S.info })],
+    [ck(!$('#hints').hidden) + '아래 도움말 줄', '', () => { $('#hints').hidden = !$('#hints').hidden; saveSettings(); }],
+    null,
+    ['모두 지우기', '', clearBoard, 'danger']
+  ], r.left, r.bottom + 4);
+});
+
+function applySettings(s) {
+  if (s.backdrop && ['checker-dark', 'checker-light', 'none', 'black', 'gray', 'white'].includes(s.backdrop)) { S.backdrop = s.backdrop; backdropSel.value = s.backdrop; }
+  if (s.boardColor && /^#[0-9a-f]{6}$/i.test(s.boardColor)) {
+    S.boardColor = s.boardColor; boardColor.value = s.boardColor;
+    $('#boardSwatch').style.background = s.boardColor;
+    document.body.style.background = s.boardColor;
+  }
+  if (typeof s.pixelated === 'boolean') { S.pixelated = s.pixelated; pixelBtn.setAttribute('aria-pressed', String(s.pixelated)); }
+  if (typeof s.info === 'boolean') { S.info = s.info; infoBtn.setAttribute('aria-pressed', String(s.info)); }
+  S.dirty = true;
+  saveSettings();
+}
+function saveSettings() {
+  try {
+    localStorage.setItem('fx-flipbook-ref-settings', JSON.stringify({
+      backdrop: S.backdrop, boardColor: S.boardColor, pixelated: S.pixelated, info: S.info, hintsHidden: $('#hints').hidden
+    }));
+  } catch (e) { /* storage unavailable */ }
+}
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem('fx-flipbook-ref-settings') || 'null');
+    if (!s) return;
+    $('#hints').hidden = s.hintsHidden !== false;
+    applySettings(s);
+  } catch (e) { /* ignore */ }
+}
+
+/* ---------- keyboard ---------- */
+document.addEventListener('keydown', e => {
+  // 데스크톱 앱 안: 새로고침·찾기·인쇄 같은 브라우저 키가 앱 화면을 날리지 않게 막음
+  if (HOST && HOST.desktopSave && (/^F(3|5|7|12)$/.test(e.key) || e.key === 'BrowserBack' || e.key === 'BrowserForward' || (e.altKey && /^Arrow(Left|Right)$/.test(e.key)) ||
+      ((e.ctrlKey || e.metaKey) && ['KeyR', 'KeyP', 'KeyF', 'KeyG', 'KeyJ', 'KeyU', 'KeyH', 'KeyT', 'KeyW', 'KeyL', 'KeyD', 'KeyE', 'KeyK', 'KeyI'].includes(e.code)))) {
+    e.preventDefault();
+    return;
+  }
+  const t = e.target, tag = t.tagName;
+  const typing = tag === 'SELECT' || (tag === 'INPUT' && t.type !== 'checkbox' && t.type !== 'range' && t.type !== 'color');
+  if (typing) return;
+  if (tag === 'INPUT' && t.type === 'range' && /^Arrow|^Home$|^End$|^Page/.test(e.key)) return;
+  if (!menu.hidden && e.code === 'Escape') { closeMenu(); e.preventDefault(); return; }
+  if (!menu.hidden) return;
+  const ctrl = e.ctrlKey || e.metaKey;
+  const code = e.code;
+  if (ctrl) {
+    if (code === 'KeyZ') { e.shiftKey ? redo() : undo(); e.preventDefault(); }
+    else if (code === 'KeyY') { redo(); e.preventDefault(); }
+    else if (code === 'KeyA') { setSelection(S.items.slice()); e.preventDefault(); }
+    else if (code === 'KeyS') { saveBoard(e.shiftKey); e.preventDefault(); }
+    else if (code === 'KeyO') { openBoardDialog(); e.preventDefault(); }
+    else if (code === 'KeyN' && HOST && HOST.desktopSave) { newBoard(); e.preventDefault(); }
+    else if (code === 'Equal' || code === 'NumpadAdd') { stepZoom(1); e.preventDefault(); }
+    else if (code === 'Minus' || code === 'NumpadSubtract') { stepZoom(-1); e.preventDefault(); }
+    else if (code === 'Digit0' || code === 'Numpad0') { zoomAt(1, W / 2, H / 2); e.preventDefault(); }
+    return;
+  }
+  if (e.altKey) return;
+  if (code === 'Space') {
+    e.preventDefault();
+    if (!e.repeat && !spaceDown) { spaceDown = true; spaceUsed = false; if (!drag) board.style.cursor = 'grab'; }
+    return;
+  }
+  const list = targets();
+  const n = e.shiftKey ? 10 : 1;
+  switch (code) {
+    case 'ArrowLeft': list.forEach(it => step(it, -n)); break;
+    case 'ArrowRight': list.forEach(it => step(it, n)); break;
+    case 'Home': list.forEach(it => it.n > 1 && seek(it, 0)); break;
+    case 'End': list.forEach(it => it.n > 1 && seek(it, it.n - 1)); break;
+    case 'BracketLeft': list.forEach(it => nudgeSpeed(it, -1)); break;
+    case 'BracketRight': list.forEach(it => nudgeSpeed(it, 1)); break;
+    case 'Digit1': case 'Numpad1': list.forEach(it => setSpeed(it, 1)); break;
+    case 'Digit0': case 'Numpad0': zoomAt(1, W / 2, H / 2); break;
+    case 'Equal': case 'NumpadAdd': stepZoom(1); break;
+    case 'Minus': case 'NumpadSubtract': stepZoom(-1); break;
+    case 'KeyF': if (S.sel.size) focusOn(selected()); else fitAll(); break;
+    case 'KeyR': resetScale(selected()); break;
+    case 'KeyH': flipItems(selected()); break;
+    case 'KeyI': applySettings({ info: !S.info }); break;
+    case 'Delete': case 'Backspace': removeItems(selected()); break;
+    case 'Escape': setSelection([]); toggleHelp(false); break;
+    case 'Slash': toggleHelp(); break;
+    default: return;
+  }
+  S.dirty = true;
+  e.preventDefault();
+});
+document.addEventListener('keyup', e => {
+  if (e.code !== 'Space') return;
+  if (e.target.tagName === 'BUTTON') e.preventDefault();
+  if (!spaceDown) return;
+  spaceDown = false;
+  if (!spaceUsed) playToggle(targets());
+  if (!drag) board.style.cursor = 'default';
+  S.dirty = true;
+});
+window.addEventListener('blur', () => { spaceDown = false; });
+
+/* ---------- start ---------- */
+resize();
+loadSettings();
+updateUndoButtons();
+/* ---------- EmberFLIP 연결: 패널을 옮기거나 앱 밖 창으로 꺼내면 iframe이 다시 열릴 수 있어서
+   그 전에 지금 상태(이미지 원본 바이트·위치·카메라·설정)를 EmberFLIP에 맡기고, 다시 열리면 그대로 되살림.
+   EmberFLIP은 이 상태를 IndexedDB에도 기억해서 다음 실행·다른 프로젝트에서도 같은 레퍼런스가 남음 ---------- */
+function snapshot() {
+  return {
+    v: 1, cam: { ...S.cam }, name: boardName, path: boardPath, dirty,
+    settings: { backdrop: S.backdrop, boardColor: S.boardColor, pixelated: S.pixelated, info: S.info },
+    items: S.items.map(it => ({ bid: it.bid, name: it.name, bytes: it.bytes, x: it.x, y: it.y, scale: it.scale, flip: it.flip, speed: it.speed, loop: it.loop, playing: it.playing, idx: it.idx }))
+  };
+}
+let restoring = false;
+async function restore(sn) {
+  if (!sn || !Array.isArray(sn.items)) return;
+  restoring = true;
+  try {
+    const loaded = [];
+    for (const d of sn.items) {
+      try {
+        const it = await loadOne(d.name || '이미지', d.bytes instanceof Uint8Array ? d.bytes : new Uint8Array(d.bytes));
+        if (d.bid) it.bid = d.bid;
+        it.x = +d.x || 0; it.y = +d.y || 0; it.scale = +d.scale || 1; it.flip = !!d.flip;
+        it.speed = clamp(+d.speed || 1, SPEED_MIN, SPEED_MAX); it.loop = d.loop !== false;
+        if (typeof d.playing === 'boolean' && it.n > 1) it.playing = d.playing && !reduceMotion;
+        if (d.idx > 0 && d.idx < it.n) it.idx = d.idx | 0;
+        loaded.push(it);
+      } catch (err) { console.warn('reference restore', d && d.name, err); }
+    }
+    S.items = loaded;
+    loaded.forEach(it => allItems.add(it));
+    setSelection([]);
+    if (sn.settings) applySettings(sn.settings);
+    if (sn.cam && sn.cam.z) S.cam = { x: +sn.cam.x || 0, y: +sn.cam.y || 0, z: clamp(+sn.cam.z, Z_MIN, Z_MAX) };
+    else fitAll(false);
+    boardName = sn.name || null; boardPath = sn.path || null; boardHandle = null; dirty = !!sn.dirty;
+    updateTitle(); updateEmpty();
+  } finally { restoring = false; }
+}
+window.RefView = { snapshot, restore, saveBoard, openBoardDialog, newBoard, addFiles: (files) => addFiles(files, W / 2, H / 2) };
+window.addEventListener('pagehide', () => { if (HOST && HOST.stash && !restoring) try { HOST.stash(snapshot()); } catch (e) { /* host gone */ } });
+updateTitle();
+updateEmpty();
+if (HOST && HOST.initial) Promise.resolve(HOST.initial()).then(sn => (sn ? restore(sn) : null)).catch(err => console.error(err));
+requestAnimationFrame(tick);
+window.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });   // 페이지 확대 막기 (보드 확대는 휠)
+window.GifWebpBoard = { S, decodeGif, decodeWebp, decodeAny, undo, redo, k: () => k(), toWX, toWY, toSX, toSY };
+})();
+</script>
+</body>
+</html>
