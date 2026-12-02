@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- macOS: .efl 파일을 EmberFLIP 프로젝트로 등록 (Finder 아이콘 = 앱 아이콘, 더블클릭하면 EmberFLIP에서 열림).
+     패키징할 때 extend-info 옵션으로 Info.plist 에 합쳐짐. electron.icns 는 packager가 icon 옵션의 파일을 복사해 두는 앱 아이콘 파일 이름 -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>EmberFLIP 프로젝트</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>CFBundleTypeIconFile</key><string>electron.icns</string>
+      <key>CFBundleTypeExtensions</key><array><string>efl</string></array>
+      <key>LSItemContentTypes</key><array><string>com.zetmasin.emberflip.efl</string></array>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.zetmasin.emberflip.efl</string>
+      <key>UTTypeDescription</key><string>EmberFLIP 프로젝트</string>
+      <key>UTTypeIconFile</key><string>electron.icns</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>efl</string></array>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

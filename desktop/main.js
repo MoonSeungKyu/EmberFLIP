@@ -142,6 +142,50 @@ ipcMain.handle('ember:open', async () => {
   catch (err) { return { error: true }; }
 });
 
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => { Menu.setApplicationMenu(NATIVE_MENU?Menu.buildFromTemplate([{role:'appMenu'}]):null); createWindow(); });
+// .efl 파일 더블클릭(또는 앱 아이콘에 끌어 놓기)으로 열기
+// Windows: 실행 인자로 경로가 옴(이미 켜져 있으면 second-instance). macOS: open-file 이벤트
+const pendingOpen = [];
+const eflArg = argv => (argv || []).slice(1).find(a => /\.efl$/i.test(a) && fs.existsSync(a));
+async function openFromOS(p) {
+  if (!p) return;
+  if (!win || win.webContents.isLoading()) { pendingOpen.push(p); return; }
+  try {
+    const text = await fs.promises.readFile(p, 'utf8');
+    picked.add(p); lastDir = path.dirname(p); // 열린 파일이니 Ctrl+S는 묻지 않고 덮어쓰기
+    win.webContents.send('ember:open-file', { path: p, name: path.basename(p), text });
+  } catch (err) { console.error(err); }
+  if (win.isMinimized()) win.restore();
+  win.focus();
+}
+app.on('open-file', (e, p) => { e.preventDefault(); openFromOS(p); });
+pendingOpen.push(...[eflArg(process.argv)].filter(Boolean));
+
+// Windows: .efl 확장자를 이 앱에 연결(탐색기 아이콘 = EmberFLIP 아이콘, 더블클릭하면 이 앱에서 열림).
+// zip 앱이라 설치 프로그램이 없으므로 실행할 때 현재 사용자 레지스트리(HKCU)에 등록. 앱 위치가 바뀌면 다시 등록
+function registerEfl() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  const { execFile } = require('child_process');
+  const reg = args => new Promise(res => execFile('reg', args, { windowsHide: true }, (err, out) => res(err ? null : String(out))));
+  const C = 'HKCU\\Software\\Classes', ID = 'EmberFLIP.Project', exe = process.execPath;
+  const icon = `"${exe}",0`, cmd = `"${exe}" "%1"`;
+  (async () => {
+    const [ext, cur] = await Promise.all([reg(['query', `${C}\\.efl`, '/ve']), reg(['query', `${C}\\${ID}\\shell\\open\\command`, '/ve'])]);
+    if (ext && ext.includes(ID) && cur && cur.includes(cmd)) return; // 이미 이 위치로 등록됨
+    for (const [key, val] of [[`${C}\\.efl`, ID], [`${C}\\${ID}`, 'EmberFLIP 프로젝트'], [`${C}\\${ID}\\DefaultIcon`, icon], [`${C}\\${ID}\\shell\\open\\command`, cmd]])
+      await reg(['add', key, '/ve', '/d', val, '/f']);
+    execFile('ie4uinit.exe', ['-show'], { windowsHide: true }, () => {}); // 탐색기 아이콘 새로 고침
+  })().catch(() => {});
+}
+
+app.on('second-instance', (_e, argv) => {
+  const p = eflArg(argv);
+  if (p) openFromOS(p);
+  else if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+});
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(NATIVE_MENU?Menu.buildFromTemplate([{role:'appMenu'}]):null); createWindow();
+  // 화면을 다 불러온 뒤 기다리던 파일 열기 (업데이트로 화면을 다시 불러와도 남은 게 없으면 아무것도 안 함)
+  win.webContents.on('did-finish-load', () => { pendingOpen.splice(0).forEach(openFromOS); });
+  registerEfl();
+});
 app.on('window-all-closed', () => app.quit());

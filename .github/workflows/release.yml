@@ -62,7 +62,7 @@ jobs:
         shell: bash
         run: |
           npx --yes @electron/packager@18 desktop "$APP" --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} \
-            --electron-version=$ELECTRON --icon=desktop/build/icon --asar --overwrite --out=dist \
+            --electron-version=$ELECTRON --icon=desktop/build/icon --extend-info=desktop/build/efl-info.plist --asar --overwrite --out=dist \
             --app-version=${{ needs.version.outputs.ver }} --build-version=${{ needs.version.outputs.ver }} \
             --app-copyright="$APP" --win32metadata.ProductName="$APP" --win32metadata.FileDescription="$APP" --win32metadata.CompanyName="$APP"
       - name: zip (윈도우)
