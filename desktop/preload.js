@@ -1,10 +1,15 @@
 const { contextBridge, ipcRenderer } = require('electron');
+// 탐색기·Finder에서 .efl을 더블클릭해 열 때: 화면이 받을 준비가 될 때까지 모아 둠
+let openCb = null; const openQ = [];
+ipcRenderer.on('ember:open-file', (_e, f) => { if (openCb) openCb(f); else openQ.push(f); });
 contextBridge.exposeInMainWorld('emberDesktop', {
   save: (name, data) => ipcRenderer.invoke('ember:save', name, data),
   // 프로젝트 저장: file(경로)이 있으면 그 파일에 덮어쓰기, 없으면 위치를 물음 → { status, path, name }
   saveAt: (file, name, data) => ipcRenderer.invoke('ember:save-at', file || null, name, data),
   // 프로젝트 열기: 파일 고르기 → { path, name, text } (취소면 null)
   openProject: () => ipcRenderer.invoke('ember:open'),
+  // OS에서 연 파일 받기: cb({ path, name, text })
+  onOpenFile: cb => { if (typeof cb !== 'function') return; openCb = cb; openQ.splice(0).forEach(f => cb(f)); },
   // 업데이트 확인(앱 재시작 없이): 최신 HTML을 받아 두고 { ready, version, error } / 적용하면 화면만 다시 불러옴
   checkUpdate: () => ipcRenderer.invoke('ember:update-check'),
   applyUpdate: () => ipcRenderer.invoke('ember:update-apply'),

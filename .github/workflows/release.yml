@@ -41,8 +41,25 @@ jobs:
           fi
           echo "ver=$V" >> "$GITHUB_OUTPUT"; echo "버전 $V"
 
+  # 윈도우 탐색기 .efl 썸네일 핸들러 DLL (desktop/thumb). 리눅스에서 mingw로 교차 빌드하고, 윈도우 작업에서 실제로 불러 시험
+  thumb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 빌드
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q g++-mingw-w64-x86-64 > /dev/null
+          mkdir -p thumbout && cd desktop/thumb
+          x86_64-w64-mingw32-g++ -O2 -shared -static -o ../../thumbout/EmberFLIPThumb.dll efl_thumb.cpp efl_thumb.def -lole32 -luuid -lwindowscodecs -lshlwapi -lcrypt32 -lgdi32
+          x86_64-w64-mingw32-g++ -O2 -static -o ../../thumbout/test_thumb.exe test_thumb.cpp -lole32 -luuid -lshlwapi -lgdi32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thumb-dll
+          path: thumbout/
+          if-no-files-found: error
+
   desktop:
-    needs: version
+    needs: [version, thumb]
     strategy:
       matrix:
         include:
@@ -53,6 +70,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - name: 썸네일 핸들러 받기 (윈도우)
+        if: matrix.platform == 'win32'
+        uses: actions/download-artifact@v4
+        with: { name: thumb-dll, path: thumbout }
+      - name: 썸네일 핸들러 시험 (윈도우)
+        if: matrix.platform == 'win32'
+        shell: bash
+        run: thumbout/test_thumb.exe thumbout/EmberFLIPThumb.dll desktop/thumb/sample.efl
       - name: 앱 폴더 준비 (웹버전 index.html 포함)
         shell: bash
         run: |
@@ -61,14 +86,18 @@ jobs:
       - name: 패키징
         shell: bash
         run: |
-          npx --yes @electron/packager@18 desktop "$APP" --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} \
-            --electron-version=$ELECTRON --icon=desktop/build/icon --asar --overwrite --out=dist \
+          # 윈도우: 썸네일 DLL은 asar 밖 resources/ 에 (탐색기가 직접 불러야 해서). desktop/thumb 소스는 앱에 넣지 않음
+          EXTRA=(); [[ "${{ matrix.platform }}" == win32 ]] && EXTRA=(--extra-resource=thumbout/EmberFLIPThumb.dll)
+          npx --yes @electron/packager@18 desktop "$APP" --platform=${{ matrix.platform }} --arch=${{ matrix.arch }} --ignore='^/thumb($|/)' "${EXTRA[@]}" \
+            --electron-version=$ELECTRON --icon=desktop/build/icon --extend-info=desktop/build/efl-info.plist --asar --overwrite --out=dist \
             --app-version=${{ needs.version.outputs.ver }} --build-version=${{ needs.version.outputs.ver }} \
             --app-copyright="$APP" --win32metadata.ProductName="$APP" --win32metadata.FileDescription="$APP" --win32metadata.CompanyName="$APP"
       - name: zip (윈도우)
         if: matrix.platform == 'win32'
         shell: pwsh
-        run: Compress-Archive -Path "dist/$env:APP-win32-x64" -DestinationPath "$env:APP-${{ matrix.out }}.zip"
+        run: |
+          if (!(Test-Path "dist/$env:APP-win32-x64/resources/EmberFLIPThumb.dll")) { throw "EmberFLIPThumb.dll 이 resources 에 없음" }
+          Compress-Archive -Path "dist/$env:APP-win32-x64" -DestinationPath "$env:APP-${{ matrix.out }}.zip"
       - name: 임시 서명(ad-hoc) + zip (맥)
         if: matrix.platform == 'darwin'
         run: |
