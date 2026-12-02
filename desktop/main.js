@@ -3,9 +3,11 @@ const path = require('path');
 const fs = require('fs');
 const updater = require('./updater');
 
-// CI 시험용(release.yml): EmberFLIP.exe --register-efl → .efl 연결·썸네일만 등록하고 종료 (성공 0, 실패 1)
-const REGISTER_ONLY = process.argv.includes('--register-efl');
-if (REGISTER_ONLY) app.whenReady().then(() => registerEfl(true)).then(ok => app.exit(ok ? 0 : 1));
+// 등록만 하고 종료하는 실행 (성공 0, 실패 1)
+//  --register-efl           : 사용자(HKCU) .efl 연결·아이콘·썸네일 등록 (CI 시험용)
+//  --register-thumb-machine : 썸네일 핸들러를 컴퓨터 전체(HKLM)에 등록. 관리자 권한으로 실행됨(앱이 UAC로 띄움)
+const REGISTER_ONLY = process.argv.includes('--register-efl') || process.argv.includes('--register-thumb-machine');
+if (REGISTER_ONLY) app.whenReady().then(() => process.argv.includes('--register-thumb-machine') ? registerThumbMachine() : registerEfl(true)).then(ok => app.exit(ok ? 0 : 1));
 else if (!app.requestSingleInstanceLock()) { app.quit(); }
 const NATIVE_MENU = process.platform === 'darwin' || process.env.EMBER_NATIVE_MENU === '1';
 
@@ -186,22 +188,19 @@ function registerEfl(force) {
     shx: `${C}\\.efl\\ShellEx\\${THUMB_IID}`, shxId: `${C}\\${ID}\\ShellEx\\${THUMB_IID}`
   };
   return (async () => {
-    const [ext, cur, inproc, iso] = await Promise.all([reg(['query', K.ext, '/ve']), reg(['query', K.cmd, '/ve']), reg(['query', K.inproc, '/ve']), reg(['query', K.clsid, '/v', 'DisableProcessIsolation'])]);
-    const thumbOk = !hasDll || (inproc && inproc.toLowerCase().includes(dll.toLowerCase()) && iso && /0x1\b/.test(iso));
+    const [ext, cur, inproc] = await Promise.all([reg(['query', K.ext, '/ve']), reg(['query', K.cmd, '/ve']), reg(['query', K.inproc, '/ve'])]);
+    const thumbOk = !hasDll || (inproc && inproc.toLowerCase().includes(dll.toLowerCase()));
     if (!force && ext && ext.includes(ID) && cur && cur.includes(cmd) && thumbOk) return true; // 이미 이 위치로 등록됨
     log(`등록 시작 (썸네일 DLL ${hasDll ? '있음' : '없음'})`);
     const set = (key, val, name, type) => reg(['add', key, ...(name ? ['/v', name] : ['/ve']), '/t', type || 'REG_SZ', '/d', val, '/f']);
     let ok = true;
     const steps = [[K.ext, ID], [K.id, 'EmberFLIP 프로젝트'], [K.icon, icon], [K.cmd, cmd]];
     if (hasDll) steps.push([K.clsid, 'EmberFLIP 썸네일'], [K.inproc, dll], [K.inproc, 'Apartment', 'ThreadingModel'],
-      [K.clsid, '1', 'DisableProcessIsolation', 'REG_DWORD'], // 격리 대리 프로세스(dllhost) 대신 탐색기 안에서 바로 불러 씀. 대리 프로세스에서는 썸네일이 잠깐 보였다 아이콘으로 돌아감
       [K.shx, THUMB_CLSID], [K.shxId, THUMB_CLSID],
       [K.id, icon, 'TypeOverlay']); // 썸네일 오른쪽 아래 작은 EmberFLIP 아이콘(포토샵 PSD처럼)
     for (const [key, val, name, type] of steps) if ((await set(key, val, name, type)) === null) ok = false;
-    // 탐색기에 '파일 연결이 바뀌었음'을 알림(SHChangeNotify SHCNE_ASSOCCHANGED). 안 하면 탐색기를 다시 시작할 때까지 예전 아이콘
-    const ps = "Add-Type -Namespace EmberFLIP -Name Shell -MemberDefinition '[DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int e, uint f, System.IntPtr a, System.IntPtr b);'; [EmberFLIP.Shell]::SHChangeNotify(0x08000000, 0x1000, [System.IntPtr]::Zero, [System.IntPtr]::Zero)";
-    await new Promise(res => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')],
-      { windowsHide: true }, err => { if (err) log(`탐색기 알림 실패: ${err.message}`); res(); }));
+    // 탐색기에 '파일 연결이 바뀌었음'을 알림. 안 하면 탐색기를 다시 시작할 때까지 예전 아이콘
+    const n = await notifyAssocChanged(); if (n) log(`탐색기 알림 실패: ${n}`);
     log(ok ? '등록 완료' : '일부 실패');
     return ok;
   })().catch(err => { log(`오류: ${err && err.stack || err}`); return false; }).then(ok => {
@@ -209,6 +208,60 @@ function registerEfl(force) {
     if (logLines.length > 1) try { fs.appendFileSync(path.join(app.getPath('userData'), 'efl-register.log'), logLines.join('\n') + '\n'); } catch (_) {}
     return ok;
   });
+}
+
+// 탐색기에 파일 연결 변경 알림(SHChangeNotify SHCNE_ASSOCCHANGED). 실패하면 오류 문구, 성공하면 ''
+function runPS(script, extra) {
+  const { execFile } = require('child_process');
+  return new Promise(res => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+    { windowsHide: true, ...(extra || {}) }, err => res(err ? String(err.message) : '')));
+}
+function notifyAssocChanged() {
+  return runPS("Add-Type -Namespace EmberFLIP -Name Shell -MemberDefinition '[DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int e, uint f, System.IntPtr a, System.IntPtr b);'; [EmberFLIP.Shell]::SHChangeNotify(0x08000000, 0x1000, [System.IntPtr]::Zero, [System.IntPtr]::Zero)");
+}
+
+// 탐색기 썸네일은 썸네일 핸들러가 컴퓨터 전체(HKLM)에 등록돼 있어야 나옴. 사용자(HKCU) 등록만으로는 탐색기가 썸네일을
+// 잠깐 보여 줬다가 다시 만들 때 찾지 못해 아이콘으로 돌아감(CI에서 확인: HKCU → REGDB_E_CLASSNOTREG, HKLM → 성공).
+// 그래서 처음 한 번(또는 앱 폴더를 옮긴 뒤) 사용자에게 묻고 관리자 권한(UAC)으로 이 앱을 --register-thumb-machine 으로 실행
+const thumbDll = () => path.join(process.resourcesPath, 'EmberFLIPThumb.dll');
+function regRun(args) {
+  const { execFile } = require('child_process');
+  return new Promise(res => execFile('reg', args, { windowsHide: true }, (err, out) => res(err ? null : String(out))));
+}
+async function registerThumbMachine() { // 관리자 권한으로 실행된 쪽
+  if (process.platform !== 'win32') return false;
+  const C = 'HKLM\\Software\\Classes', dll = thumbDll();
+  if (!fs.existsSync(dll)) return false;
+  let ok = true;
+  for (const a of [[`${C}\\CLSID\\${THUMB_CLSID}`, '/ve', '/d', 'EmberFLIP 썸네일'], [`${C}\\CLSID\\${THUMB_CLSID}\\InprocServer32`, '/ve', '/d', dll],
+    [`${C}\\CLSID\\${THUMB_CLSID}\\InprocServer32`, '/v', 'ThreadingModel', '/d', 'Apartment'], [`${C}\\.efl\\ShellEx\\${THUMB_IID}`, '/ve', '/d', THUMB_CLSID]])
+    if ((await regRun(['add', a[0], ...a.slice(1), '/f'])) === null) ok = false;
+  await notifyAssocChanged();
+  return ok;
+}
+async function ensureThumbMachine() { // 보통 실행에서
+  if (process.platform !== 'win32' || !app.isPackaged || !fs.existsSync(thumbDll())) return;
+  const cur = await regRun(['query', `HKLM\\Software\\Classes\\CLSID\\${THUMB_CLSID}\\InprocServer32`, '/ve']);
+  if (cur && cur.toLowerCase().includes(thumbDll().toLowerCase())) return; // 이미 이 위치로 등록됨
+  const pref = path.join(app.getPath('userData'), 'thumb-register.json');
+  let p = {}; try { p = JSON.parse(fs.readFileSync(pref, 'utf8')); } catch (_) {}
+  if (p.never) return;
+  if (!win || win.isDestroyed() || !win.isVisible()) return;
+  const r = await dialog.showMessageBox(win, {
+    type: 'question', title: 'EmberFLIP', buttons: ['켜기', '나중에', '다시 묻지 않기'], defaultId: 0, cancelId: 1, noLink: true,
+    message: '탐색기에서 작업 파일(.efl) 썸네일을 보이게 할까요?',
+    detail: '썸네일 기능을 윈도우에 등록하려면 관리자 권한이 한 번 필요해요. 다음 창에서 \'예\'를 눌러 주세요.\n앱 폴더를 옮기면 다시 물어봐요.'
+  });
+  if (r.response === 2) { try { fs.writeFileSync(pref, JSON.stringify({ never: true })); } catch (_) {} return; }
+  if (r.response !== 0) return;
+  const q = s => "'" + String(s).replace(/'/g, "''") + "'";
+  const err = await runPS(`$p = Start-Process -FilePath ${q(process.execPath)} -ArgumentList '--register-thumb-machine' -Verb RunAs -Wait -PassThru; exit $p.ExitCode`);
+  const done = await regRun(['query', `HKLM\\Software\\Classes\\CLSID\\${THUMB_CLSID}\\InprocServer32`, '/ve']);
+  if (done && done.toLowerCase().includes(thumbDll().toLowerCase())) {
+    dialog.showMessageBox(win, { type: 'info', title: 'EmberFLIP', message: '썸네일을 켰어요.', detail: '탐색기 창을 새로 열면 작업 파일이 썸네일로 보여요.', noLink: true });
+  } else if (err) {
+    dialog.showMessageBox(win, { type: 'warning', title: 'EmberFLIP', message: '썸네일을 켜지 못했어요.', detail: '관리자 권한 창에서 \'아니요\'를 눌렀다면 다음 실행 때 다시 물어봐요.', noLink: true });
+  }
 }
 
 app.on('second-instance', (_e, argv) => {
@@ -220,6 +273,7 @@ if (!REGISTER_ONLY) app.whenReady().then(() => {
   Menu.setApplicationMenu(NATIVE_MENU?Menu.buildFromTemplate([{role:'appMenu'}]):null); createWindow();
   // 화면을 다 불러온 뒤 기다리던 파일 열기 (업데이트로 화면을 다시 불러와도 남은 게 없으면 아무것도 안 함)
   win.webContents.on('did-finish-load', () => { pendingOpen.splice(0).forEach(openFromOS); });
-  registerEfl();
+  // 창이 뜬 뒤 썸네일 등록(관리자 권한)이 필요하면 물어봄
+  registerEfl().then(() => setTimeout(() => ensureThumbMachine().catch(() => {}), 2500));
 });
 app.on('window-all-closed', () => app.quit());
